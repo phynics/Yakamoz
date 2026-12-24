@@ -12,7 +12,7 @@ struct ProviderStatusViewModelTests {
     // MARK: - Fixtures
 
     private func makeDefaults() -> UserDefaults {
-        let suiteName = "ProviderStatusViewModelTests.\(UUID().uuidString)"
+        let suiteName = temporarySuiteName()
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
         return defaults

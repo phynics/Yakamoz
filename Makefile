@@ -4,6 +4,10 @@ SHELL := /bin/bash
 # Disable SwiftPM macro prebuilts to avoid incompatible SwiftSyntax prebuilt modules
 # on Xcode 27 / Swift 6.4 toolchains.
 export SWIFTPM_ENABLE_MACROS_PREBUILTS := NO
+# xcodebuild passes TEST_RUNNER_<name> to the tests as <name>. Tests that write into the home
+# folder then use .build/test-home. Preferences ignore this variable, so a test must name its
+# UserDefaults suite with temporarySuiteName().
+export TEST_RUNNER_CFFIXED_USER_HOME := $(CURDIR)/.build/test-home
 # Invoke xcodegen by its resolved real path: it locates its SettingPresets relative to
 # the invoked path, so a symlinked install (e.g. a Nix profile) otherwise loads no presets
 # (issue #35). project.yml pins the Debug-critical settings regardless.
@@ -40,7 +44,7 @@ build: generate
 	xcodebuild -project Yakamoz.xcodeproj -scheme Yakamoz -destination '$(TEST_DESTINATION)' $(XCODEBUILD_FLAGS) build
 
 test: generate
-	@mkdir -p '$(dir $(TEST_LOG))'
+	@mkdir -p '$(dir $(TEST_LOG))' '$(TEST_RUNNER_CFFIXED_USER_HOME)'
 	@set -o pipefail; xcodebuild -project Yakamoz.xcodeproj -scheme '$(TEST_SCHEME)' -destination '$(TEST_DESTINATION)' $(XCODEBUILD_FLAGS) test $(TEST_FILTER_ARG) 2>&1 | tee '$(TEST_LOG)'
 	@executed=$$($(COUNT_TESTS) '$(TEST_LOG)'); \
 	echo "make test: executed $$executed tests"; \
@@ -50,12 +54,18 @@ test: generate
 	fi
 
 verify: generate
-	@mkdir -p '$(dir $(VERIFY_LOG))'
+	@mkdir -p '$(dir $(VERIFY_LOG))' '$(TEST_RUNNER_CFFIXED_USER_HOME)'
 	@set -o pipefail; xcodebuild -project Yakamoz.xcodeproj -scheme Yakamoz -destination '$(TEST_DESTINATION)' $(XCODEBUILD_FLAGS) test 2>&1 | tee '$(VERIFY_LOG)'
 	@executed=$$($(COUNT_TESTS) '$(VERIFY_LOG)'); \
 	echo "make verify: executed $$executed tests"; \
 	if [ "$$executed" -eq 0 ]; then \
 		echo "error: xcodebuild reported zero executed tests"; \
+		exit 1; \
+	fi
+	@# Each bundle prints its own summary line; the highest count above hides an empty bundle.
+	@bundles=$$(grep -cE 'Test run with [1-9][0-9]* tests?' '$(VERIFY_LOG)'); \
+	if [ "$$bundles" -lt $(words $(TEST_BUNDLES)) ]; then \
+		echo "error: tests ran in only $$bundles of these bundles: $(TEST_BUNDLES)"; \
 		exit 1; \
 	fi
 
