@@ -103,6 +103,9 @@ targets:
   YakamozNetwork:
     type: framework
     platform: macOS
+    # The linked objects include every package object, so `-ObjC` (which XcodeGen 2.49 adds for
+    # static frameworks) loads them twice and the tests fail to link with duplicate symbols.
+    requiresObjCLinking: false
     sources:
       - Sources/YakamozNetwork
     settings:
@@ -136,6 +139,8 @@ targets:
   YakamozCore:
     type: framework
     platform: macOS
+    # See the YakamozNetwork note.
+    requiresObjCLinking: false
     sources:
       - Sources/YakamozCore
     settings:
