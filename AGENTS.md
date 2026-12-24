@@ -19,7 +19,9 @@ make test       # generate + run the full test suite (macOS destination)
 make verify     # generate + headless xcodebuild test, failing if zero tests execute
 
 make test TEST_FILTER=InspectableChatIntegrationTests   # single suite/class, either bundle
-make gnostic-smoke    # opt-in real Mosquitto + Gnostic Node smoke test
+make check            # import rules that the compiler cannot check; needs no build
+make test-network     # YakamozNetwork tests only: the fast loop for network work
+make e2e              # opt-in live tests against a private broker and a real Gnostic Node
 ```
 
 `TEST_FILTER` matches a suite/class name in **either** test bundle; `make test` fails when the
@@ -39,12 +41,16 @@ so tests pass locally and trap in CI. Keep the `settings.configs.debug`/`release
 `SWIFT_OPTIMIZATION_LEVEL = "-Onone"` / `DEBUG`. To confirm a build,
 `grep -- '-Onone' .build/verify-xcodebuild.log`.
 
-The opt-in `make gnostic-smoke` target is excluded from `make verify` and CI. It uses
-`GNOSTIC_CONFIG` (default `~/.gnostic/config.json`), starts a temporary `gnostic serve`
-process, and expects Mosquitto on `127.0.0.1:1883`. If Mosquitto is not on `PATH`, the
-target runs its broker probe through `nix-shell -p mosquitto`. Override `YAKAMOZ_GNOSTIC_HOST`,
-`YAKAMOZ_GNOSTIC_PORT`, `YAKAMOZ_GNOSTIC_NAMESPACE`, and `YAKAMOZ_SMOKE_TOOL_ID` when
-needed. The configured Node must advertise at least one Timeline and Workspace.
+`make e2e` is excluded from `make verify` and CI. `Scripts/node-harness.sh` starts a private
+broker and a Node with deterministic Runtimes, so it needs no LLM, no `~/.gnostic`, and no
+running broker. It needs `node`, `npm`, and `mosquitto` (or Nix). Run it for every change to
+`LiveGnosticClientTransport.swift` or to the Gnostic pin: offline tests cannot see a wire
+change. When it fails, read `.build/node-harness/run/node.log`.
+
+The fixture agent answers `fixture reply: <prompt>`. Markers in the prompt change that:
+`[fixture:wait]` runs until it is cancelled (at most 20 s), `[fixture:plan]`,
+`[fixture:thought]`, `[fixture:terminal-error]`. It remembers a cancellation for the whole
+Timeline, so each live test must create its own Timeline.
 
 ## Boundaries
 
@@ -62,8 +68,8 @@ an exact semver (`exactVersion`), never a local path. To develop against an unre
 PositronicKit change, use an Xcode local package override in your working copy only; do not
 commit a path dependency. `Gnostic` 0.5.0 is unreleased, so `Gnostic` may use a `revision:`
 pin until it ships (#42, ADR 0004); path dependencies stay banned. It is pinned to commit
-`6132067c24c2e1033ee118023685741a62fe4bc4` (protocol major 3), which is built against
-`PositronicKit` `7.0.0-rc.2`, the version Yakamoz pins. Moving either pin requires moving
+`b4c7aa533f24b8397414b3f1415d0a0d553522d0` (protocol major 3), which is built against
+`PositronicKit` `7.0.0-rc.3`, the version Yakamoz pins. Moving either pin requires moving
 the other in the same commit, because SwiftPM admits exactly one exact pin per package.
 
 ## Workflow

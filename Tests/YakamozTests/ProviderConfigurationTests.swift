@@ -26,7 +26,7 @@ final class FakeSecretStore: SecretStoring, @unchecked Sendable {
 @MainActor
 struct ProviderConfigurationTests {
     private func makeDefaults() -> UserDefaults {
-        let suiteName = "ProviderConfigurationTests.\(UUID().uuidString)"
+        let suiteName = temporarySuiteName()
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
         return defaults

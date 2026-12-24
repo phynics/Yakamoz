@@ -23,7 +23,9 @@ final class FakeSecretStore: SecretStoring, @unchecked Sendable {
 /// A throwaway `UserDefaults` suite so settings tests never leak into each other.
 enum TestDefaults {
     static func make() -> UserDefaults {
-        let suiteName = "YakamozNetworkTests.\(UUID().uuidString)"
+        // An absolute path keeps the suite out of `~/Library/Preferences`.
+        let suiteName = FileManager.default.temporaryDirectory
+            .appendingPathComponent("YakamozNetworkTests-\(UUID().uuidString)").path
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
         return defaults

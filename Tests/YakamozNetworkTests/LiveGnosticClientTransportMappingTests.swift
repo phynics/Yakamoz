@@ -1,68 +1,8 @@
 import Foundation
 import GnosticClient
-import GnosticCore
 import GnosticProtocol
 import Testing
 @testable import YakamozNetwork
-
-/// The Gnostic-typed half of the opt-in live tests. It lives here because this is the
-/// one test file allowed to import a Gnostic module.
-@MainActor
-enum GnosticLiveProbe {
-    /// Invokes one Workspace tool, detaches the Workspace, and returns the tool's result.
-    static func invokeAndDetach(
-        workspaceID: UUID,
-        timelineID: UUID,
-        toolID: String,
-        value: String,
-        host: String,
-        port: Int,
-        namespace: String
-    ) async throws -> (isSuccess: Bool, output: String) {
-        let session = try await startedSession(identity: "yakamoz-live-smoke-invoke", host: host, port: port, namespace: namespace)
-        do {
-            let client = try session.workspaceClient(timeout: .seconds(5))
-            let result = try await client.invoke(
-                timelineID: timelineID,
-                workspaceID: workspaceID,
-                toolID: toolID,
-                arguments: ["value": .string(value)]
-            )
-            try await client.detach(workspaceID: workspaceID, from: timelineID)
-            await session.stop()
-            return (result.isSuccess, result.output)
-        } catch {
-            await session.stop()
-            throw error
-        }
-    }
-
-    /// One line per catalog record: object type, protocol major, and every known property.
-    static func advertisedObjects(host: String, port: Int, namespace: String) async throws -> [String] {
-        let session = try await startedSession(identity: "yakamoz-live-discovery-raw", host: host, port: port, namespace: namespace)
-        let entries = await session.networkObjects(includeIncompatible: true)
-        await session.stop()
-        return entries.map { entry in
-            let properties = entry.knownProperties.keys.sorted().map { "\($0)=\(entry.knownProperties[$0]!)" }
-            return "objectType=\(entry.objectType) name=\(entry.name) protocolMajor=\(entry.protocolMajor.map(String.init) ?? "nil") compatible=\(entry.isProtocolCompatible) dynamicKeys=\(entry.dynamicProperties.keys.sorted()) \(properties.joined(separator: " "))"
-        }
-    }
-
-    private static func startedSession(identity: String, host: String, port: Int, namespace: String) async throws -> GnosticConsumerSession {
-        let session = try GnosticConsumerSession(
-            broker: GnosticBrokerSettings(host: host, port: port, namespace: namespace),
-            identityName: identity
-        )
-        try await session.start()
-        do {
-            try await session.discover()
-        } catch {
-            await session.stop()
-            throw error
-        }
-        return session
-    }
-}
 
 /// Pins the Gnostic -> module-local mapping performed by
 /// ``LiveGnosticClientTransport``. This is the one test file that imports a Gnostic
@@ -81,7 +21,9 @@ struct LiveGnosticClientTransportMappingTests {
         isProtocolCompatible: Bool? = nil,
         knownProperties: [String: NetworkDynamicValue] = [:],
         workspace: NetworkWorkspaceDescriptor? = nil,
-        effectiveStatus: GnosticWorkspaceEffectiveStatus? = nil
+        effectiveStatus: GnosticWorkspaceEffectiveStatus? = nil,
+        runtimeInstance: RuntimeInstanceSnapshot? = nil,
+        timeline: TimelineSnapshot? = nil
     ) -> NetworkCatalogEntry {
         NetworkCatalogEntry(
             objectID: objectID,
@@ -93,63 +35,10 @@ struct LiveGnosticClientTransportMappingTests {
             knownProperties: knownProperties,
             dynamicProperties: [:],
             workspace: workspace,
-            effectiveStatus: effectiveStatus
+            effectiveStatus: effectiveStatus,
+            runtimeInstance: runtimeInstance,
+            timeline: timeline
         )
-    }
-
-    @Test("An Ascendant advertisement maps every known projection field")
-    func mapsAscendant() {
-        let objectID = UUID()
-        let nodeID = UUID()
-        let mapped = LiveGnosticClientTransport.map(
-            entry(
-                objectType: GnosticObjectType.ascendant,
-                objectID: objectID,
-                name: "Atlas",
-                knownProperties: [
-                    "ascendantDescription": .string("a remote ascendant"),
-                    "capabilities": .array([.string("me.atkn.gnostic.capability.turn.text"), .integer(7)]),
-                    "backendHealth": .string("healthy"),
-                    "backendKind": .string("positronic"),
-                    "backendVersion": .string("6.0.0"),
-                    "nodeID": .string(nodeID.uuidString),
-                ]
-            )
-        )
-
-        guard case let .ascendant(ascendant) = mapped else {
-            Issue.record("expected an ascendant, got \(String(describing: mapped))")
-            return
-        }
-        #expect(ascendant.key == NetworkObjectKey(objectID: objectID, providerID: providerID))
-        #expect(ascendant.name == "Atlas")
-        #expect(ascendant.summary == "a remote ascendant")
-        // Non-string array members are dropped rather than coerced.
-        #expect(ascendant.capabilities == ["me.atkn.gnostic.capability.turn.text"])
-        #expect(ascendant.backendHealth == .healthy)
-        #expect(ascendant.backendKind == "positronic")
-        #expect(ascendant.backendVersion == "6.0.0")
-        #expect(ascendant.provenance.providerID == providerID)
-        #expect(ascendant.provenance.nodeID == nodeID)
-        #expect(ascendant.compatibility.isCompatible)
-    }
-
-    @Test("Absent Ascendant properties fall back rather than crash")
-    func mapsSparseAscendant() {
-        let mapped = LiveGnosticClientTransport.map(
-            entry(objectType: GnosticObjectType.ascendant, name: "Bare")
-        )
-
-        guard case let .ascendant(ascendant) = mapped else {
-            Issue.record("expected an ascendant, got \(String(describing: mapped))")
-            return
-        }
-        #expect(ascendant.summary.isEmpty)
-        #expect(ascendant.capabilities.isEmpty)
-        #expect(ascendant.backendHealth == .unknown)
-        #expect(ascendant.backendKind == nil)
-        #expect(ascendant.backendVersion == nil)
-        #expect(ascendant.provenance.nodeID == nil)
     }
 
     @Test("A Timeline advertisement maps its attachments")
@@ -160,13 +49,16 @@ struct LiveGnosticClientTransportMappingTests {
             entry(
                 objectType: GnosticObjectType.timeline,
                 name: "timeline-object",
-                knownProperties: [
-                    "title": .string("Release plan"),
-                    "isArchived": .bool(true),
-                    "isPrivate": .bool(true),
-                    "attachedAscendantID": .string(ascendantID.uuidString),
-                    "attachedWorkspaceIDs": .array([.string(workspaceID.uuidString), .string("not-a-uuid")]),
-                ]
+                timeline: TimelineSnapshot(
+                    id: UUID(),
+                    title: "Release plan",
+                    isArchived: true,
+                    isPrivate: true,
+                    runtimeInstanceID: ascendantID,
+                    attachedWorkspaceIDs: [workspaceID],
+                    createdAt: .now,
+                    updatedAt: .now
+                )
             )
         )
 
@@ -178,7 +70,6 @@ struct LiveGnosticClientTransportMappingTests {
         #expect(timeline.isArchived)
         #expect(timeline.isPrivate)
         #expect(timeline.attachedAscendantID == ascendantID)
-        // Malformed identifiers are dropped, not substituted.
         #expect(timeline.attachedWorkspaceIDs == [workspaceID])
     }
 
@@ -262,7 +153,7 @@ struct LiveGnosticClientTransportMappingTests {
     func retainsIncompatibleEntries() {
         let mapped = LiveGnosticClientTransport.map(
             entry(
-                objectType: GnosticObjectType.ascendant,
+                objectType: GnosticObjectType.runtimeInstance,
                 name: "Future",
                 protocolMajor: GnosticProtocol.currentMajor + 1,
                 isProtocolCompatible: false
@@ -287,16 +178,15 @@ struct LiveGnosticClientTransportMappingTests {
                 objectType: GnosticObjectType.runtimeInstance,
                 objectID: objectID,
                 name: "gnostic-pk-runtime",
-                knownProperties: [
-                    "protocolMajor": .integer(3),
-                    "runtimeID": .string(objectID.uuidString),
-                    "nodeID": .string(nodeID.uuidString),
-                    "runtimeKind": .string("local-command"),
-                    "runtimeVersion": .string("0.5.0"),
-                    "launchFingerprint": .string("01dc4f88"),
-                    "health": .string("healthy"),
-                    "rawCapabilities": .object(["session": .object([:])]),
-                ]
+                runtimeInstance: RuntimeInstanceSnapshot(
+                    id: objectID,
+                    name: "gnostic-pk-runtime",
+                    nodeID: nodeID,
+                    runtimeKind: "local-command",
+                    runtimeVersion: "0.5.0",
+                    launchFingerprint: "01dc4f88",
+                    health: .healthy
+                )
             )
         )
 
@@ -326,7 +216,13 @@ struct LiveGnosticClientTransportMappingTests {
             entry(
                 objectType: GnosticObjectType.timeline,
                 name: "Default Timeline",
-                knownProperties: ["attachedAscendantID": .string(runtimeID.uuidString)]
+                timeline: TimelineSnapshot(
+                    id: UUID(),
+                    title: "Default Timeline",
+                    runtimeInstanceID: runtimeID,
+                    createdAt: .now,
+                    updatedAt: .now
+                )
             )
         ))
         var catalog = NetworkCatalogState()
@@ -387,13 +283,13 @@ struct LiveGnosticClientTransportMappingTests {
 
     @Test("Assistant text and snapshots map to their module-local cases")
     func mapsAssistantTextUpdates() {
-        #expect(LiveGnosticClientTransport.map(AscendantTurnUpdate(
+        #expect(LiveGnosticClientTransport.map(TurnUpdate(
             sequence: 1,
             kind: .assistantText,
             text: "Hel"
         )) == [.textDelta("Hel")])
 
-        #expect(LiveGnosticClientTransport.map(AscendantTurnUpdate(
+        #expect(LiveGnosticClientTransport.map(TurnUpdate(
             sequence: 2,
             kind: .assistantTextSnapshot,
             text: "Hello"
@@ -402,12 +298,12 @@ struct LiveGnosticClientTransportMappingTests {
 
     @Test("Tool states map into module-local tool states with typed status")
     func mapsToolStates() {
-        let update = AscendantTurnUpdate(
+        let update = TurnUpdate(
             sequence: 3,
             kind: .toolState,
             toolStates: [
-                AscendantToolState(toolCallID: "call-1", title: "Shell", status: "in_progress", content: nil),
-                AscendantToolState(toolCallID: "call-2", title: "Read", status: "completed", content: "done"),
+                TurnToolState(toolCallID: "call-1", title: "Shell", status: "in_progress", content: nil),
+                TurnToolState(toolCallID: "call-2", title: "Read", status: "completed", content: "done"),
             ]
         )
         #expect(LiveGnosticClientTransport.map(update) == [
@@ -418,11 +314,11 @@ struct LiveGnosticClientTransportMappingTests {
 
     @Test("Permission states map into module-local permission requests")
     func mapsPermissionStates() {
-        let update = AscendantTurnUpdate(
+        let update = TurnUpdate(
             sequence: 4,
             kind: .permissionState,
             permissionStates: [
-                AscendantPermissionState(
+                TurnPermissionState(
                     correlationID: "corr-1",
                     toolCallID: "call-1",
                     title: "Write a file",
@@ -442,19 +338,19 @@ struct LiveGnosticClientTransportMappingTests {
 
     @Test("Terminal updates map to completed, cancelled, and failed")
     func mapsTerminalUpdates() {
-        #expect(LiveGnosticClientTransport.map(AscendantTurnUpdate(
+        #expect(LiveGnosticClientTransport.map(TurnUpdate(
             sequence: 5,
             kind: .completion,
             terminal: true
         )) == [.completed])
 
-        #expect(LiveGnosticClientTransport.map(AscendantTurnUpdate(
+        #expect(LiveGnosticClientTransport.map(TurnUpdate(
             sequence: 6,
             kind: .cancellation,
             terminal: true
         )) == [.cancelled])
 
-        #expect(LiveGnosticClientTransport.map(AscendantTurnUpdate(
+        #expect(LiveGnosticClientTransport.map(TurnUpdate(
             sequence: 7,
             kind: .error,
             text: "The backend vanished.",
@@ -463,7 +359,7 @@ struct LiveGnosticClientTransportMappingTests {
             retryable: true
         )) == [.failed(message: "The backend vanished.", retryable: true)])
 
-        #expect(LiveGnosticClientTransport.map(AscendantTurnUpdate(
+        #expect(LiveGnosticClientTransport.map(TurnUpdate(
             sequence: 8,
             kind: .error,
             terminal: true,
@@ -474,7 +370,7 @@ struct LiveGnosticClientTransportMappingTests {
 
     @Test("An unknown update kind is ignored")
     func ignoresUnknownTurnUpdateKind() {
-        #expect(LiveGnosticClientTransport.map(AscendantTurnUpdate(
+        #expect(LiveGnosticClientTransport.map(TurnUpdate(
             sequence: 9,
             kind: "me.atkn.gnostic.something.new",
             terminal: false

@@ -7,7 +7,7 @@ on:
 jobs:
   verify:
     name: Build and test
-    # PositronicKit 7.0.0-rc.2 and Gnostic 6132067 declare swift-tools-version 6.4, which
+    # PositronicKit 7.0.0-rc.3 and Gnostic b4c7aa5 declare swift-tools-version 6.4, which
     # needs Xcode 27+. `macos-latest` still defaults to Xcode 26.x, so use the
     # Xcode 27 hosted image (public preview, actions/runner-images#14404).
     # Move to a GA macOS 27 image once one ships Xcode 27.
@@ -53,6 +53,9 @@ jobs:
 
       - name: Install XcodeGen
         run: brew install xcodegen
+
+      - name: Check boundaries
+        run: make check
 
       - name: Verify
         run: make verify

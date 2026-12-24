@@ -7,8 +7,8 @@ stands: Yakamoz embeds the public Gnostic client libraries and acts strictly as 
 
 The client targets Gnostic's 0.5 contract (protocol major 3), which replaces the Ascendant
 with Timelines, Runtime instances, Sessions, and Projects. Gnostic 0.5.0 is not released, so
-Yakamoz pins Gnostic commit `6132067c24c2e1033ee118023685741a62fe4bc4` by revision. That
-commit requires PositronicKit `7.0.0-rc.2` exactly, so both pins move together. When 0.5.0
+Yakamoz pins Gnostic commit `b4c7aa533f24b8397414b3f1415d0a0d553522d0` by revision. That
+commit requires PositronicKit `7.0.0-rc.3` exactly, so both pins move together. When 0.5.0
 ships, Yakamoz returns to an exact-version pin (#42).
 
 ## Considered options

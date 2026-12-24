@@ -39,7 +39,9 @@ make generate   # regenerate Yakamoz.xcodeproj from project.yml
 make build      # generate + build the app
 make test       # generate + run the full test suite (macOS destination)
 make verify     # generate + headless xcodebuild test, failing if zero tests execute
-make gnostic-smoke # opt-in real Mosquitto + Gnostic Node smoke test
+make check      # import rules that the compiler cannot check (no build)
+make test-network # the network client tests only
+make e2e        # opt-in: live tests against a private broker and a real Gnostic Node
 
 # Run a single Swift Testing suite or XCTest class:
 make test TEST_FILTER=InspectableChatIntegrationTests
@@ -49,31 +51,17 @@ make test TEST_FILTER=InspectableChatIntegrationTests
 `xcodebuild test -scheme Yakamoz -destination 'platform=macOS' -skipMacroValidation`,
 and parses the `xcodebuild` output to fail the command if the executed test count is zero.
 
-### Opt-in Gnostic smoke
+### Live tests against a real Node
 
-`make gnostic-smoke` is not part of CI or `make verify`. It checks a local Mosquitto broker,
-builds the resolved Gnostic CLI, starts a temporary real Gnostic Node from
-`GNOSTIC_CONFIG` (default `~/.gnostic/config.json`), then runs the broker-backed live test.
-The Node manifest must advertise at least one Timeline and an Echo Workspace with the
-`workspace_echo` tool. If Mosquitto is not installed, the target re-enters through
-`nix-shell -p mosquitto` for the broker probe automatically.
+`make e2e` is not part of CI or `make verify`. It needs Node.js 22 or later with npm, and
+Mosquitto (`brew install mosquitto`, or Nix). [`Scripts/node-harness.sh`](Scripts/node-harness.sh)
+builds the `gnostic` command from the pinned checkout, starts a private broker on a free
+port, and starts a Node whose Runtimes are Gnostic's deterministic test agent. No LLM and no
+credentials are needed. The broker and the Node read and write only in `.build`. The first run
+takes several minutes to build Gnostic. The logs are in `.build/node-harness/run`.
 
-```bash
-make gnostic-smoke
-```
-
-Override `GNOSTIC_CONFIG`, `YAKAMOZ_GNOSTIC_HOST`, `YAKAMOZ_GNOSTIC_PORT`,
-`YAKAMOZ_GNOSTIC_NAMESPACE`, or `YAKAMOZ_SMOKE_TOOL_ID` for another local Node. A configured
-LLM is optional for this smoke: the Network Turn must reach a terminal result, while Workspace
-attachment and invocation are asserted as successful operations.
-
-To check discovery alone, with no Workspace or Runtime process, start a Node yourself and
-run the `GnosticLiveDiscoveryTests` suite. It prints each object the Node advertises:
-
-```bash
-YAKAMOZ_GNOSTIC_SMOKE=1 YAKAMOZ_GNOSTIC_NAMESPACE=<namespace> \
-  make test TEST_SCHEME=YakamozGnosticSmoke TEST_FILTER=GnosticLiveDiscoveryTests
-```
+The live suites are in `Tests/YakamozNetworkTests/Live`. They are disabled without the
+harness.
 
 To run the app, open the generated `Yakamoz.xcodeproj` in Xcode and run the **Yakamoz**
 scheme (the app target links `YakamozCore` and `YakamozNetwork`; see the boundary note below).
@@ -222,17 +210,20 @@ metadata. All shared runtime logic lives in `YakamozCore` (which links Positroni
 **Gnostic boundary** (ADR 0002): the Gnostic consumer client lives in `YakamozNetwork`,
 which depends on `YakamozCore` one-way. Neither the app target nor `YakamozCore` names a
 Gnostic type; `Sources/YakamozNetwork/Transport/LiveGnosticClientTransport.swift` is the
-only file under `Sources/` that imports a Gnostic module. `YakamozNetwork` also links
-`GnosticCore`, but only because the Gnostic client libraries' public signatures name its
-types. `LiveGnosticClientTransportMappingTests.swift` is the only test file that imports a
-Gnostic module: it builds catalog fixtures and holds the Gnostic-typed half of the opt-in
-live tests. Every other network test runs offline against a fake transport.
+only file under `Sources/` that imports a Gnostic module.
+`LiveGnosticClientTransportMappingTests.swift` is the only test file that imports one, to
+build catalog fixtures.
 
-**Pins:** Yakamoz pins PositronicKit `7.0.0-rc.2` and Gnostic commit
-`6132067c24c2e1033ee118023685741a62fe4bc4` (protocol major 3), because Gnostic 0.5.0 is
+**Pins:** Yakamoz pins PositronicKit `7.0.0-rc.3` and Gnostic commit
+`b4c7aa533f24b8397414b3f1415d0a0d553522d0` (protocol major 3), because Gnostic 0.5.0 is
 unreleased (ADR 0004, #42). That commit requires exactly that PositronicKit version, so the
 two pins move together. Objects from any other protocol major stay listed, marked
 incompatible, with the reason shown.
+
+**Your own Node:** run the Gnostic version that Yakamoz pins, because Gnostic can change its
+wire names without a new protocol major. Yakamoz connects over MQTT only. Later Gnostic
+versions use Zenoh for new Nodes by default; set such a Node to MQTT with
+`gnostic config broker set --transport mqtt`.
 
 ## License
 

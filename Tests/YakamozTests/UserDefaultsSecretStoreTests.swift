@@ -5,7 +5,7 @@ import Testing
 @Suite("UserDefaultsSecretStore")
 struct UserDefaultsSecretStoreTests {
     private func makeStore() -> (UserDefaultsSecretStore, String) {
-        let suiteName = "UserDefaultsSecretStoreTests.\(UUID().uuidString)"
+        let suiteName = temporarySuiteName()
         UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName)
         return (UserDefaultsSecretStore(suiteName: suiteName), suiteName)
     }
@@ -46,7 +46,7 @@ struct UserDefaultsSecretStoreTests {
 
     @Test("Values written by one store instance are visible to another instance of the same suite")
     func sharedSuitePersistsAcrossInstances() throws {
-        let suiteName = "UserDefaultsSecretStoreTests.\(UUID().uuidString)"
+        let suiteName = temporarySuiteName()
         UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName)
 
         let first = UserDefaultsSecretStore(suiteName: suiteName)
