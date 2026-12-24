@@ -17,24 +17,29 @@ import YakamozCore
 /// values and seeds the current snapshot after subscribing.
 @MainActor
 public final class LiveGnosticClientTransport: GnosticClientTransport {
-    private let stream: AsyncStream<GnosticTransportEvent>
-    private let continuation: AsyncStream<GnosticTransportEvent>.Continuation
+    private var continuation: AsyncStream<GnosticTransportEvent>.Continuation?
     private var session: GnosticConsumerSession?
     private var turnClient: GnosticTurnClient?
     private var workspaceClient: GnosticWorkspaceClient?
     private var forwardTask: Task<Void, Never>?
-    public init() {
-        let pair = AsyncStream<GnosticTransportEvent>.makeStream(bufferingPolicy: .bufferingNewest(256))
-        stream = pair.stream
-        continuation = pair.continuation
-    }
+    private var monitorTask: Task<Void, Never>?
+    /// Counts connect and disconnect calls, so that a slow `connect` can see that a later
+    /// call replaced it.
+    private var attempt = 0
+
+    public init() {}
 
     public func events() async -> AsyncStream<GnosticTransportEvent> {
-        stream
+        continuation?.finish()
+        // Unbounded: a dropped advertisement would leave the browser wrong until the next one.
+        let pair = AsyncStream<GnosticTransportEvent>.makeStream(bufferingPolicy: .unbounded)
+        continuation = pair.continuation
+        return pair.stream
     }
 
     public func connect(_ configuration: NetworkBrokerConfiguration) async throws {
         await disconnect()
+        let attempt = attempt
 
         let broker = GnosticBrokerSettings(
             host: configuration.host,
@@ -58,29 +63,51 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
         } catch {
             throw GnosticTransportError.connectionFailed(String(describing: error))
         }
+        guard attempt == self.attempt else {
+            await session.stop()
+            throw GnosticTransportError.connectionFailed("Another connection replaced this one.")
+        }
 
         self.session = session
         self.turnClient = turnClient
         self.workspaceClient = workspaceClient
         await startForwarding(from: session)
+        startMonitoring(session)
 
         // Seed objects that advertised before this subscription was attached.
         let existing = await session.networkObjects(includeIncompatible: true)
         for entry in existing {
             if let object = Self.map(entry) {
-                continuation.yield(.discovered(object))
+                continuation?.yield(.discovered(object))
             }
         }
     }
 
     public func disconnect() async {
+        attempt += 1
         forwardTask?.cancel()
         forwardTask = nil
+        monitorTask?.cancel()
+        monitorTask = nil
         turnClient = nil
         workspaceClient = nil
-        if let session {
-            await session.stop()
-            self.session = nil
+        // Clear the property before the suspension, so that two callers never stop the same
+        // session or lose a new one.
+        let previous = session
+        session = nil
+        continuation?.yield(.catalogReset)
+        await previous?.stop()
+    }
+
+    /// A Gnostic session never reconnects, and it reports a loss only as a flag.
+    private func startMonitoring(_ session: GnosticConsumerSession) {
+        monitorTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, session.hasLostConnection else { continue }
+                self?.continuation?.yield(.connectionLost(reason: "The broker connection closed."))
+                return
+            }
         }
     }
 
@@ -215,12 +242,12 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
         switch change {
         case let .advertised(entry):
             if let object = Self.map(entry) {
-                continuation.yield(.discovered(object))
+                continuation?.yield(.discovered(object))
             }
         case let .deadvertised(objectID, providerID):
-            continuation.yield(.deadvertised(NetworkObjectKey(objectID: objectID, providerID: providerID)))
+            continuation?.yield(.deadvertised(NetworkObjectKey(objectID: objectID, providerID: providerID)))
         case let .providerEvicted(providerID):
-            continuation.yield(.providerEvicted(providerID: providerID))
+            continuation?.yield(.providerEvicted(providerID: providerID))
         }
     }
 

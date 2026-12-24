@@ -125,19 +125,84 @@ struct NetworkClientSessionTests {
         #expect(recorder.durations.count == 3)
     }
 
-    @Test("A lost connection transitions through retrying back to online")
-    func connectionLostReconnects() async {
+    @Test("A lost connection transitions through retrying back to online", .timeLimit(.minutes(1)))
+    func connectionLostReconnects() async throws {
         let transport = FakeGnosticTransport()
         let session = makeSession(transport: transport)
         await session.start()
 
-        await session.ingest(.connectionLost(reason: "broker gone"))
+        await transport.emit(.connectionLost(reason: "broker gone"))
 
+        while await transport.discoverCount < 2 { try await Task.sleep(for: .milliseconds(5)) }
         #expect(session.state == .online)
-        let connects = await transport.connectCount
-        let discovers = await transport.discoverCount
-        #expect(connects == 2)
-        #expect(discovers == 2)
+        #expect(await transport.connectCount == 2)
+    }
+
+    @Test("A client that was online never stops retrying", .timeLimit(.minutes(1)))
+    func connectionLostRetriesPastTheLimit() async throws {
+        let transport = FakeGnosticTransport()
+        let session = makeSession(transport: transport)
+        await session.start()
+        await transport.failNextConnects(20)
+
+        await transport.emit(.connectionLost(reason: "broker gone"))
+
+        while await transport.connectCount < 22 { try await Task.sleep(for: .milliseconds(5)) }
+        try await eventually("the reconnect") { session.state == .online }
+    }
+
+    @Test("A restarted session observes events again", .timeLimit(.minutes(1)))
+    func restartObservesAgain() async throws {
+        let transport = FakeGnosticTransport()
+        let session = makeSession(transport: transport)
+        await session.start()
+        await session.stop()
+        await session.start()
+        await transport.emit(.discovered(.ascendant(TestEntities.ascendant(key: TestEntities.key(UUID()), name: "A"))))
+        try await eventually("the object") { !session.catalog.isEmpty }
+    }
+
+    @Test("An open object moves when the old Node leaves after the new one appeared")
+    func openObjectFollowsNodeThatReturnedFirst() async {
+        let session = makeSession(transport: FakeGnosticTransport())
+        let id = UUID()
+        let old = TestEntities.key(id, provider: "before")
+        let new = TestEntities.key(id, provider: "after")
+        await session.start()
+        await session.ingest(.discovered(.ascendant(TestEntities.ascendant(key: old, name: "Agent"))))
+        session.openSession(old)
+        await session.ingest(.discovered(.ascendant(TestEntities.ascendant(key: new, name: "Agent"))))
+        #expect(session.currentKey(for: old) == old)
+        await session.ingest(.providerEvicted(providerID: "before"))
+        #expect(session.currentKey(for: old) == new)
+    }
+
+    @Test("An open object follows its Node to a new provider ID")
+    func openObjectFollowsRestartedNode() async {
+        let session = makeSession(transport: FakeGnosticTransport())
+        let id = UUID()
+        let old = TestEntities.key(id, provider: "before")
+        let new = TestEntities.key(id, provider: "after")
+        await session.start()
+        await session.ingest(.discovered(.timeline(TestEntities.timeline(key: old, title: "Chat"))))
+        session.openSession(old)
+        #expect(session.currentKey(for: old) == old)
+        await session.ingest(.providerEvicted(providerID: "before"))
+        #expect(session.currentKey(for: old) == old)
+        await session.ingest(.discovered(.timeline(TestEntities.timeline(key: new, title: "Chat"))))
+        #expect(session.currentKey(for: old) == new)
+        #expect(Array(session.openSessions.keys) == [new])
+    }
+
+    @Test("Objects of an old connection leave the catalog", .timeLimit(.minutes(1)))
+    func reconnectClearsCatalog() async throws {
+        let transport = FakeGnosticTransport()
+        let session = makeSession(transport: transport)
+        await session.start()
+        await transport.emit(.discovered(.ascendant(TestEntities.ascendant(key: TestEntities.key(UUID()), name: "A"))))
+        try await eventually("the object") { !session.catalog.isEmpty }
+        await session.reconnect()
+        try await eventually("the reset") { session.catalog.isEmpty }
     }
 
     @Test("Disabling via update disconnects the transport")

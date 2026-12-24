@@ -5,8 +5,7 @@ import YakamozNetwork
 /// no broker: connect/discover can be made to fail N times, counts are exposed,
 /// and events are pushed through a single buffered stream.
 actor FakeGnosticTransport: GnosticClientTransport {
-    private let stream: AsyncStream<GnosticTransportEvent>
-    private let continuation: AsyncStream<GnosticTransportEvent>.Continuation
+    private var continuation: AsyncStream<GnosticTransportEvent>.Continuation?
 
     private(set) var connectCount = 0
     private(set) var discoverCount = 0
@@ -32,18 +31,16 @@ actor FakeGnosticTransport: GnosticClientTransport {
     private var shouldGateConnect = false
     private var connectGate: CheckedContinuation<Void, Never>?
 
-    init() {
-        let pair = AsyncStream<GnosticTransportEvent>.makeStream(bufferingPolicy: .bufferingNewest(256))
-        stream = pair.stream
-        continuation = pair.continuation
-    }
-
     func events() async -> AsyncStream<GnosticTransportEvent> {
-        stream
+        continuation?.finish()
+        let pair = AsyncStream<GnosticTransportEvent>.makeStream(bufferingPolicy: .unbounded)
+        continuation = pair.continuation
+        return pair.stream
     }
 
     func connect(_ configuration: NetworkBrokerConfiguration) async throws {
         connectCount += 1
+        continuation?.yield(.catalogReset)
         lastConfiguration = configuration
         if shouldGateConnect {
             shouldGateConnect = false
@@ -59,6 +56,7 @@ actor FakeGnosticTransport: GnosticClientTransport {
 
     func disconnect() async {
         disconnectCount += 1
+        continuation?.yield(.catalogReset)
     }
 
     func discover() async throws {
@@ -92,7 +90,7 @@ actor FakeGnosticTransport: GnosticClientTransport {
 
     /// Pushes one event to observers.
     func emit(_ event: GnosticTransportEvent) {
-        continuation.yield(event)
+        continuation?.yield(event)
     }
 
     // MARK: - Turns

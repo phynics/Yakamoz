@@ -166,6 +166,25 @@ public final class NetworkClientSession {
         catalog.object(for: key) != nil
     }
 
+    /// The key under which the network offers the object now. A restarted Node offers the
+    /// same objects under a new provider ID.
+    public func currentKey(for key: NetworkObjectKey) -> NetworkObjectKey {
+        guard !isLive(key) else { return key }
+        let matches = openSessions.keys.filter { $0.objectID == key.objectID && isLive($0) }
+        return matches.count == 1 ? matches[0] : key
+    }
+
+    /// Runs after every catalog change, because the restarted Node can appear before the
+    /// network reports that the old one is gone.
+    private func moveOpenSessions() {
+        for old in Array(openSessions.keys) where !isLive(old) {
+            let live = catalog.keys.filter { $0.objectID == old.objectID }
+            guard live.count == 1, let object = catalog.object(for: live[0]) else { continue }
+            openSessions[old] = nil
+            openSessions[live[0]] = object
+        }
+    }
+
     /// Releases an open session; a deadvertised object then leaves the browser.
     public func closeSession(_ key: NetworkObjectKey) {
         openSessions[key] = nil
@@ -178,18 +197,23 @@ public final class NetworkClientSession {
     /// Exposed to the test target so the retry path can be driven without a broker.
     func ingest(_ event: GnosticTransportEvent) async {
         switch event {
-        case .discovered, .deadvertised, .providerEvicted:
+        case .catalogReset, .discovered, .deadvertised, .providerEvicted:
             catalog.apply(event)
+            moveOpenSessions()
         case let .connectionLost(reason):
-            guard configuration.isEnabled, hasStarted else { return }
+            guard configuration.isEnabled, hasStarted, state.isOnline else { return }
             Log.network.error("network connection lost: \(reason)")
-            await connectLoop(startAttempt: 1)
+            generation += 1
+            // A separate task, so that catalog events are still read while it retries.
+            Task { await connectLoop(startAttempt: 1, retriesForever: true) }
         }
     }
 
     // MARK: - Connection
 
-    private func connectLoop(startAttempt: Int) async {
+    /// - Parameter retriesForever: `true` after a connection that worked. A sleeping Mac or a
+    ///   restarted broker must not end in ``NetworkConnectionState/failed(_:)``.
+    private func connectLoop(startAttempt: Int, retriesForever: Bool = false) async {
         let generation = self.generation
         var attempt = startAttempt
         while configuration.isEnabled {
@@ -235,7 +259,7 @@ public final class NetworkClientSession {
             } catch {
                 guard generation == self.generation else { return }
                 attempt += 1
-                if attempt > retryLimit {
+                if !retriesForever, attempt > retryLimit {
                     state = .failed(Log.userFriendlyErrorMessage(for: error))
                     return
                 }
