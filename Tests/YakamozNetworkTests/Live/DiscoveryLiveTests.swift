@@ -12,10 +12,16 @@ struct DiscoveryLiveTests {
         await session.start()
         #expect(session.state == .online)
         try await eventually("the objects", limit: .seconds(10)) {
-            session.catalog.timelines.count >= 2 && !session.catalog.workspaces.isEmpty
+            session.catalog.timelines.count >= 2 && session.catalog.ascendants.count >= 2
+                && !session.catalog.workspaces.isEmpty
         }
         let ids = Set(session.catalog.timelines.values.map(\.key.objectID))
         #expect(ids.isSuperset(of: [HarnessNode.fixtureTimelineID, HarnessNode.askingTimelineID]))
+        let timeline = try #require(
+            session.catalog.timelines.values.first { $0.key.objectID == HarnessNode.fixtureTimelineID }
+        )
+        #expect(timeline.attachedAscendantID == HarnessNode.fixtureRuntimeID)
+        #expect(session.catalog.ascendant(for: timeline)?.key.objectID == HarnessNode.fixtureRuntimeID)
         let incompatible = session.catalog.timelines.values.filter { !$0.compatibility.isCompatible }
         #expect(incompatible.isEmpty)
         #expect(session.catalog.workspaces.values.map(\.key.objectID) == [HarnessNode.workspaceID])
