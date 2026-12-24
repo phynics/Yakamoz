@@ -1,6 +1,5 @@
 import Foundation
 import GnosticClient
-import GnosticCore
 import GnosticProtocol
 import Logging
 import YakamozCore
@@ -41,6 +40,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
             host: configuration.host,
             port: configuration.port,
             namespace: configuration.namespace,
+            transport: .mqtt,
             username: configuration.username,
             password: configuration.password
         )
@@ -51,9 +51,9 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
         do {
             session = try GnosticConsumerSession(broker: broker, identityName: configuration.identity)
             try await session.start()
-            // 120s mirrors Gnostic's documented consumer recipe (README "Run Turns
-            // from a consumer"): prompt timeouts below this interrupt long turns.
-            turnClient = try session.turnClient(timeout: .seconds(5), promptTimeout: .seconds(120))
+            // The default `promptTimeout` is longer than the longest Turn of a Node. A shorter
+            // wait reports a timeout for a Turn that is still running.
+            turnClient = try session.turnClient(timeout: .seconds(5))
             workspaceClient = try session.workspaceClient(timeout: .seconds(5))
         } catch {
             throw GnosticTransportError.connectionFailed(String(describing: error))
@@ -115,7 +115,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
                 )
 
                 var sawTerminal = false
-                for await update in updates {
+                for try await update in updates {
                     for event in Self.map(update) {
                         pair.continuation.yield(event)
                         if event.isTerminal { sawTerminal = true }
@@ -159,7 +159,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
     ) async throws {
         guard let turnClient else { throw GnosticTransportError.notConnected }
         let providerID = request.timelineKey.providerID
-        let response = AscendantPermissionResponse(
+        let response = TurnPermissionResponse(
             correlationID: correlationID,
             timelineID: request.timelineID,
             clientTurnID: request.clientTurnID,
@@ -229,8 +229,8 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
     /// Maps one turn update into zero or more module-local events.
     ///
     /// Internal rather than private so `LiveGnosticClientTransportMappingTests` can pin the
-    /// vocabulary against recorded `AscendantTurnUpdate` fixtures without a broker.
-    static func map(_ update: AscendantTurnUpdate) -> [GnosticTurnEvent] {
+    /// vocabulary against recorded `TurnUpdate` fixtures without a broker.
+    static func map(_ update: TurnUpdate) -> [GnosticTurnEvent] {
         switch update.updateKind {
         case .assistantText:
             return update.text.map { [.textDelta($0)] } ?? []
@@ -271,7 +271,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
                     ?? "The Ascendant reported a turn failure.",
                 retryable: update.retryable ?? false
             )]
-        case nil:
+        case .thought, .plan, nil:
             return []
         }
     }
@@ -316,9 +316,6 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
     /// Internal rather than private so `LiveGnosticClientTransportMappingTests` can pin the
     /// mapping against recorded `NetworkCatalogEntry` fixtures without a broker.
     static func map(_ entry: NetworkCatalogEntry) -> DiscoveredNetworkObject? {
-        if entry.objectType == GnosticObjectType.ascendant {
-            return .ascendant(ascendant(from: entry))
-        }
         if entry.objectType == GnosticObjectType.runtimeInstance {
             return .ascendant(runtimeInstance(from: entry))
         }
@@ -336,50 +333,32 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
         return nil
     }
 
-    private static func ascendant(from entry: NetworkCatalogEntry) -> NetworkAscendant {
-        let properties = entry.knownProperties
-        return NetworkAscendant(
-            key: key(for: entry),
-            name: entry.name,
-            summary: string(properties, "ascendantDescription") ?? "",
-            capabilities: strings(properties, "capabilities"),
-            backendHealth: NetworkBackendHealth(reported: string(properties, "backendHealth")),
-            backendKind: string(properties, "backendKind"),
-            backendVersion: string(properties, "backendVersion"),
-            provenance: provenance(for: entry, properties: properties),
-            compatibility: compatibility(for: entry)
-        )
-    }
-
-    /// Maps a Runtime instance onto the Ascendant UI model. A protocol major 3 Node
-    /// advertises this instead of an Ascendant, and a Timeline's `attachedAscendantID`
-    /// names it. It has no description, and its ACP capabilities are a nested object
-    /// rather than the retired Gnostic capability list.
+    /// Maps a Runtime instance onto the Ascendant UI model until #39 replaces that model.
     private static func runtimeInstance(from entry: NetworkCatalogEntry) -> NetworkAscendant {
-        let properties = entry.knownProperties
+        let snapshot = entry.runtimeInstance
         return NetworkAscendant(
             key: key(for: entry),
-            name: entry.name,
+            name: snapshot?.name ?? entry.name,
             summary: "",
             capabilities: [],
-            backendHealth: NetworkBackendHealth(reported: string(properties, "health")),
-            backendKind: string(properties, "runtimeKind"),
-            backendVersion: string(properties, "runtimeVersion"),
-            provenance: provenance(for: entry, properties: properties),
+            backendHealth: NetworkBackendHealth(reported: snapshot?.health.rawValue),
+            backendKind: snapshot?.runtimeKind,
+            backendVersion: snapshot?.runtimeVersion,
+            provenance: NetworkProvenance(providerID: entry.providerID, nodeID: snapshot?.nodeID),
             compatibility: compatibility(for: entry)
         )
     }
 
     private static func timeline(from entry: NetworkCatalogEntry) -> NetworkTimelineRef {
-        let properties = entry.knownProperties
+        let snapshot = entry.timeline
         return NetworkTimelineRef(
             key: key(for: entry),
-            title: string(properties, "title") ?? entry.name,
-            isArchived: bool(properties, "isArchived") ?? false,
-            isPrivate: bool(properties, "isPrivate") ?? false,
-            attachedAscendantID: uuid(properties, "attachedAscendantID"),
-            attachedWorkspaceIDs: uuids(properties, "attachedWorkspaceIDs"),
-            provenance: provenance(for: entry, properties: properties),
+            title: snapshot?.title ?? entry.name,
+            isArchived: snapshot?.isArchived ?? false,
+            isPrivate: snapshot?.isPrivate ?? false,
+            attachedAscendantID: snapshot?.runtimeInstanceID,
+            attachedWorkspaceIDs: snapshot?.attachedWorkspaceIDs ?? [],
+            provenance: NetworkProvenance(providerID: entry.providerID, nodeID: snapshot?.nodeID),
             compatibility: compatibility(for: entry)
         )
     }
@@ -395,7 +374,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
                 reported: descriptor?.effectiveStatus.rawValue ?? entry.effectiveStatus?.rawValue
             ),
             toolNames: descriptor?.tools.map(\.name) ?? [],
-            provenance: provenance(for: entry, properties: entry.knownProperties),
+            provenance: NetworkProvenance(providerID: entry.providerID),
             compatibility: compatibility(for: entry)
         )
     }
@@ -404,40 +383,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
         NetworkObjectKey(objectID: entry.objectID, providerID: entry.providerID)
     }
 
-    private static func provenance(
-        for entry: NetworkCatalogEntry,
-        properties: [String: NetworkDynamicValue]
-    ) -> NetworkProvenance {
-        NetworkProvenance(providerID: entry.providerID, nodeID: uuid(properties, "nodeID"))
-    }
-
     private static func compatibility(for entry: NetworkCatalogEntry) -> NetworkCompatibility {
         NetworkCompatibility(protocolMajor: entry.protocolMajor, isCompatible: entry.isProtocolCompatible)
-    }
-
-    private static func string(_ values: [String: NetworkDynamicValue], _ key: String) -> String? {
-        if case let .string(value) = values[key] { return value }
-        return nil
-    }
-
-    private static func bool(_ values: [String: NetworkDynamicValue], _ key: String) -> Bool? {
-        if case let .bool(value) = values[key] { return value }
-        return nil
-    }
-
-    private static func uuid(_ values: [String: NetworkDynamicValue], _ key: String) -> UUID? {
-        string(values, key).flatMap(UUID.init(uuidString:))
-    }
-
-    private static func strings(_ values: [String: NetworkDynamicValue], _ key: String) -> [String] {
-        guard case let .array(items) = values[key] else { return [] }
-        return items.compactMap { item in
-            if case let .string(value) = item { return value }
-            return nil
-        }
-    }
-
-    private static func uuids(_ values: [String: NetworkDynamicValue], _ key: String) -> [UUID] {
-        strings(values, key).compactMap(UUID.init(uuidString:))
     }
 }

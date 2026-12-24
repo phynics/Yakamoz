@@ -228,8 +228,8 @@ types. `LiveGnosticClientTransportMappingTests.swift` is the only test file that
 Gnostic module: it builds catalog fixtures and holds the Gnostic-typed half of the opt-in
 live tests. Every other network test runs offline against a fake transport.
 
-**Pins:** Yakamoz pins PositronicKit `7.0.0-rc.2` and Gnostic commit
-`6132067c24c2e1033ee118023685741a62fe4bc4` (protocol major 3), because Gnostic 0.5.0 is
+**Pins:** Yakamoz pins PositronicKit `7.0.0-rc.3` and Gnostic commit
+`b4c7aa533f24b8397414b3f1415d0a0d553522d0` (protocol major 3), because Gnostic 0.5.0 is
 unreleased (ADR 0004, #42). That commit requires exactly that PositronicKit version, so the
 two pins move together. Objects from any other protocol major stay listed, marked
 incompatible, with the reason shown.

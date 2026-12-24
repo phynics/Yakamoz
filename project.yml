@@ -36,17 +36,16 @@ settings:
 packages:
   PositronicKit:
     url: https://github.com/phynics/PositronicKit.git
-    exactVersion: "7.0.0-rc.2"
+    exactVersion: "7.0.0-rc.3"
   # GnosticClient and GnosticProtocol provide the consumer session, typed clients, and
   # wire vocabulary (protocol major 3) that YakamozNetwork wraps behind its own protocol
-  # seam; GnosticCore is linked only because those clients' public signatures name its
-  # types (`AscendantTurnUpdate`, `NetworkCatalogChange`). Gnostic 0.5.0 is unreleased, so this is a revision pin until it ships (#42,
-  # ADR 0004). That commit declares PositronicKit `exact: 7.0.0-rc.2` — the same pin
-  # Yakamoz uses above — so the two co-resolve. Moving either one requires moving the
-  # other in the same commit.
+  # seam. They are Gnostic's only stable library products. Gnostic 0.5.0 is unreleased,
+  # so this is a revision pin until it ships (#42, ADR 0004). That commit declares
+  # PositronicKit `exact: 7.0.0-rc.3` — the same pin Yakamoz uses above — so the two
+  # co-resolve. Moving either one requires moving the other in the same commit.
   Gnostic:
     url: https://github.com/phynics/Gnostic.git
-    revision: 6132067c24c2e1033ee118023685741a62fe4bc4
+    revision: b4c7aa533f24b8397414b3f1415d0a0d553522d0
   # ErrorKit provides `userFriendlyMessage` and the `Error` string-interpolation
   # used by YakamozCore's logging and YakamozNetwork's session. Pinned to the
   # already-resolved 1.2.1 so resolution is a no-op; declared explicitly so the
@@ -123,10 +122,6 @@ targets:
         product: GnosticClient
       - package: Gnostic
         product: GnosticProtocol
-      # `GnosticTurnClient.updates` and `GnosticConsumerSession.catalogUpdates` return
-      # types that only GnosticCore declares.
-      - package: Gnostic
-        product: GnosticCore
       # GnosticBackend conforms to the shared ChatRunning seam, which traffics in
       # PositronicKit's TurnEvent vocabulary. Only this module's backend adapter names
       # those types; the app target still never imports them.
@@ -219,8 +214,6 @@ targets:
         product: GnosticClient
       - package: Gnostic
         product: GnosticProtocol
-      - package: Gnostic
-        product: GnosticCore
       - package: PositronicKit
         product: PositronicKit
       - package: PositronicKit

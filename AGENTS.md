@@ -62,8 +62,8 @@ an exact semver (`exactVersion`), never a local path. To develop against an unre
 PositronicKit change, use an Xcode local package override in your working copy only; do not
 commit a path dependency. `Gnostic` 0.5.0 is unreleased, so `Gnostic` may use a `revision:`
 pin until it ships (#42, ADR 0004); path dependencies stay banned. It is pinned to commit
-`6132067c24c2e1033ee118023685741a62fe4bc4` (protocol major 3), which is built against
-`PositronicKit` `7.0.0-rc.2`, the version Yakamoz pins. Moving either pin requires moving
+`b4c7aa533f24b8397414b3f1415d0a0d553522d0` (protocol major 3), which is built against
+`PositronicKit` `7.0.0-rc.3`, the version Yakamoz pins. Moving either pin requires moving
 the other in the same commit, because SwiftPM admits exactly one exact pin per package.
 
 ## Workflow
