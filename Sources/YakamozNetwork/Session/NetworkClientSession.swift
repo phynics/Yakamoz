@@ -65,8 +65,10 @@ public final class NetworkClientSession {
     public func start() async {
         guard !hasStarted else { return }
         hasStarted = true
+        let generation = generation
 
         let stream = await transport.events()
+        guard generation == self.generation else { return }
         observationTask = Task { [weak self] in
             for await event in stream {
                 guard let self else { return }
@@ -78,7 +80,7 @@ public final class NetworkClientSession {
             state = .disabled
             return
         }
-        await connectLoop(startAttempt: 0)
+        await connectLoop(startAttempt: 0, generation: generation)
     }
 
     /// Stops observation and tears the transport down.
@@ -89,8 +91,11 @@ public final class NetworkClientSession {
         observationTask?.cancel()
         observationTask = nil
         hasStarted = false
-        await transport.disconnect()
+        // Before the suspension, so that a `start()` during it keeps its own state. Nobody
+        // observes the reset that the transport sends now.
         state = .disabled
+        catalog.apply(.catalogReset)
+        await transport.disconnect()
     }
 
     /// Applies a new configuration, connecting or disconnecting on an enable/disable edge.
@@ -103,12 +108,12 @@ public final class NetworkClientSession {
         configuration = newValue
 
         guard newValue.isEnabled else {
+            needsReconnect = false
+            state = .disabled
             if wasEnabled {
                 generation += 1
                 await transport.disconnect()
             }
-            needsReconnect = false
-            state = .disabled
             return
         }
 
@@ -118,7 +123,7 @@ public final class NetworkClientSession {
         }
         needsReconnect = false
         if hasStarted {
-            await connectLoop(startAttempt: 0)
+            await connectLoop(startAttempt: 0, generation: generation)
         } else {
             await start()
         }
@@ -134,8 +139,9 @@ public final class NetworkClientSession {
             return
         }
         generation += 1
+        let generation = generation
         await transport.disconnect()
-        await connectLoop(startAttempt: 0)
+        await connectLoop(startAttempt: 0, generation: generation)
     }
 
     /// Re-sends discovery while online, leaving the session connected.
@@ -205,16 +211,21 @@ public final class NetworkClientSession {
             Log.network.error("network connection lost: \(reason)")
             generation += 1
             // A separate task, so that catalog events are still read while it retries.
-            Task { await connectLoop(startAttempt: 1, retriesForever: true) }
+            Task { [generation] in
+                await connectLoop(startAttempt: 1, generation: generation, retriesForever: true)
+            }
         }
     }
 
     // MARK: - Connection
 
-    /// - Parameter retriesForever: `true` after a connection that worked. A sleeping Mac or a
-    ///   restarted broker must not end in ``NetworkConnectionState/failed(_:)``.
-    private func connectLoop(startAttempt: Int, retriesForever: Bool = false) async {
-        let generation = self.generation
+    /// - Parameters:
+    ///   - generation: The generation when the caller decided to connect. Read it before any
+    ///     suspension: a loop that reads a later one revives a session that was stopped.
+    ///   - retriesForever: `true` after a connection that worked. A sleeping Mac or a
+    ///     restarted broker must not end in ``NetworkConnectionState/failed(_:)``.
+    private func connectLoop(startAttempt: Int, generation: Int, retriesForever: Bool = false) async {
+        guard generation == self.generation else { return }
         var attempt = startAttempt
         while configuration.isEnabled {
             guard generation == self.generation else { return }

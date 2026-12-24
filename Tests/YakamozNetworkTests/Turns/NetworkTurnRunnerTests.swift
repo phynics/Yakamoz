@@ -117,6 +117,13 @@ struct NetworkTurnRunnerTests {
         #expect(await follow().value == .refused(missing))
     }
 
+    @Test func `a Timeline that is missing at the first run is a refusal, also after a failed subscription`() async {
+        transport.observeFailures = [NetworkCallError(reasonCode: "notConnected")]
+        transport.runFailures = [NetworkCallError(reasonCode: "timelineUnavailable")]
+        #expect(await follow().value == .refused(NetworkCallError(reasonCode: "timelineUnavailable")))
+        #expect(transport.runCount("turn") == 1)
+    }
+
     @Test(arguments: [("insertionUnknown", NetworkTurnOutcome.insertionUnknown), ("turnCancelled", .cancelled)])
     func `the Node tells the end of a Turn that a restart cut off`(code: String, outcome: NetworkTurnOutcome) async {
         transport.runFailures = [NetworkCallError(reasonCode: code)]

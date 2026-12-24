@@ -3,7 +3,7 @@ import Testing
 @testable import YakamozNetwork
 
 /// Starts and stops its own broker, so it needs no Node.
-@Suite("Live connection", .timeLimit(.minutes(1)), .enabled(if: HarnessNode.mosquitto != nil))
+@Suite("Live connection", .serialized, .timeLimit(.minutes(1)), .enabled(if: HarnessNode.mosquitto != nil))
 @MainActor
 struct ConnectionLiveTests {
     private static let port = 18941
@@ -16,6 +16,22 @@ struct ConnectionLiveTests {
         try process.run()
         try await Task.sleep(for: .milliseconds(500))
         return process
+    }
+
+    @Test func `the newest of two connects at the same time wins`() async throws {
+        let broker = try await startBroker()
+        defer { broker.terminate() }
+        let configuration = NetworkBrokerConfiguration(
+            host: "127.0.0.1", port: Self.port, namespace: "lifecycle", identity: "yakamoz", isEnabled: true
+        )
+        let transport = LiveGnosticClientTransport()
+        // An open session makes both calls wait for its end.
+        try await transport.connect(configuration)
+        let first = Task { try await transport.connect(configuration) }
+        let second = Task { try await transport.connect(configuration) }
+        await #expect(throws: GnosticTransportError.self) { try await first.value }
+        try await second.value
+        await transport.disconnect()
     }
 
     @Test func `notices a lost broker and connects again`() async throws {

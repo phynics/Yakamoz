@@ -57,6 +57,7 @@ public final class NetworkTimelineModel {
     private let makeTurnID: () -> String
     private var tasks: [String: Task<Void, Never>] = [:]
     private var lastRead: Task<Void, Never>?
+    private var isDetached = false
 
     public init(
         timelineID: UUID,
@@ -101,9 +102,11 @@ public final class NetworkTimelineModel {
     private func row(id: String, prompt: String, turn: FollowedTurn, past: NetworkHistoryTurn? = nil) -> NetworkTranscriptTurn {
         let state = turn.state
         // The live text can hold a draft that the Runtime replaced later. History is exact
-        // when it holds the end and the start. A page can start inside a Turn.
+        // when it holds the end and the start. A page can start inside a Turn, and when the
+        // live text has no end either, the longer one shows more.
         var segments = state.segments
-        if let past, past.outcome != nil, !past.answerIsCut || !state.isFinished, past.answer != state.text {
+        if let past, past.outcome != nil, past.answer != state.text,
+           !past.answerIsCut || (!state.isFinished && past.answer.utf8.count > state.text.utf8.count) {
             segments.removeAll { if case .text = $0 { true } else { false } }
             if !past.answer.isEmpty { segments.append(.text(past.answer)) }
         }
@@ -208,7 +211,8 @@ public final class NetworkTimelineModel {
     }
 
     private func follow(_ turn: NetworkHistoryTurn) {
-        guard tasks[turn.id] == nil else { return }
+        // A history read can end after `detach()`.
+        guard tasks[turn.id] == nil, !isDetached else { return }
         start(turn.id, prompt: followed[turn.id]?.sentPrompt, shownPrompt: turn.prompt)
     }
 
@@ -263,8 +267,9 @@ public final class NetworkTimelineModel {
         }
     }
 
-    /// Stops following every Turn. The Turns keep running on their Node.
+    /// Stops following every Turn, for good. The Turns keep running on their Node.
     public func detach() {
+        isDetached = true
         for task in tasks.values { task.cancel() }
         tasks = [:]
     }

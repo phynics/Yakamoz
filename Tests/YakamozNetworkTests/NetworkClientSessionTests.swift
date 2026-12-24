@@ -205,6 +205,45 @@ struct NetworkClientSessionTests {
         try await eventually("the reset") { session.catalog.isEmpty }
     }
 
+    @Test("Stopping before the reconnect task runs does not connect again")
+    func stopRightAfterLossStaysDisabled() async throws {
+        let transport = FakeGnosticTransport()
+        let session = makeSession(transport: transport)
+        await session.start()
+
+        await session.ingest(.connectionLost(reason: "broker gone"))
+        await session.stop()
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(session.state == .disabled)
+        #expect(await transport.connectCount == 1)
+    }
+
+    @Test("Stopping while a reconnect disconnects does not connect again")
+    func stopDuringReconnectStaysDisabled() async throws {
+        let transport = FakeGnosticTransport()
+        let session = makeSession(transport: transport)
+        await session.start()
+
+        let reconnecting = Task { await session.reconnect() }
+        let stopping = Task { await session.stop() }
+        await reconnecting.value
+        await stopping.value
+
+        #expect(session.state == .disabled)
+        #expect(await transport.connectCount == 1)
+    }
+
+    @Test("Stopping empties the catalog")
+    func stopEmptiesCatalog() async {
+        let session = makeSession(transport: FakeGnosticTransport())
+        await session.start()
+        await session.ingest(.discovered(.ascendant(TestEntities.ascendant(key: TestEntities.key(UUID()), name: "A"))))
+        #expect(!session.catalog.isEmpty)
+        await session.stop()
+        #expect(session.catalog.isEmpty)
+    }
+
     @Test("Disabling via update disconnects the transport")
     func disableDisconnects() async {
         let transport = FakeGnosticTransport()

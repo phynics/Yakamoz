@@ -39,8 +39,11 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
     }
 
     public func connect(_ configuration: NetworkBrokerConfiguration) async throws {
-        await disconnect()
+        // Take the number before the suspension, or two calls at the same time get the same.
+        attempt += 1
         let attempt = attempt
+        await endSession()
+        guard attempt == self.attempt else { throw Self.replacedError }
 
         let broker = GnosticBrokerSettings(
             host: configuration.host,
@@ -66,17 +69,20 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
         }
         guard attempt == self.attempt else {
             await session.stop()
-            throw GnosticTransportError.connectionFailed("Another connection replaced this one.")
+            throw Self.replacedError
         }
 
         self.session = session
         self.turnClient = turnClient
         self.workspaceClient = workspaceClient
-        await startForwarding(from: session)
-        startMonitoring(session)
 
-        // Seed objects that advertised before this subscription was attached.
+        // Subscribe before reading the objects that advertised earlier, so that none is missed.
+        let updates = await session.catalogUpdates()
         let existing = await session.networkObjects(includeIncompatible: true)
+        // The later call stopped this session, but its objects are still readable.
+        guard attempt == self.attempt else { throw Self.replacedError }
+        startForwarding(updates)
+        startMonitoring(session)
         for entry in existing {
             if let object = Self.map(entry) {
                 continuation?.yield(.discovered(object))
@@ -86,6 +92,12 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
 
     public func disconnect() async {
         attempt += 1
+        await endSession()
+    }
+
+    private static let replacedError = GnosticTransportError.connectionFailed("Another connection replaced this one.")
+
+    private func endSession() async {
         forwardTask?.cancel()
         forwardTask = nil
         monitorTask?.cancel()
@@ -234,8 +246,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
         }
     }
 
-    private func startForwarding(from session: GnosticConsumerSession) async {
-        let updates = await session.catalogUpdates()
+    private func startForwarding(_ updates: AsyncStream<NetworkCatalogChange>) {
         forwardTask = Task { [weak self] in
             for await change in updates {
                 guard let self else { return }
@@ -479,6 +490,7 @@ extension LiveGnosticClientTransport: NetworkTurnTransport, NetworkHistoryTransp
         guard owners.count == 1, let owner = owners.first else {
             throw NetworkCallError(reasonCode: owners.isEmpty ? "timelineUnavailable" : "timelineAmbiguous")
         }
+        guard client === turnClient else { throw NetworkCallError(reasonCode: "notConnected") }
         try await Self.mappingErrors {
             try client.respond(
                 to: TurnPermissionResponse(

@@ -19,6 +19,8 @@ final class ScriptedTurnTransport: NetworkTurnTransport, NetworkHistoryTransport
     /// `run` throws these, one per call, before it waits for the Turn's end.
     var runFailures: [NetworkCallError] = []
     var replayFailures: [NetworkCallError] = []
+    /// `turnUpdates` throws these, one per call.
+    var observeFailures: [NetworkCallError] = []
     var historyResults: [Result<NetworkHistoryPage, NetworkCallError>] = []
     /// While `true`, a history read waits after it was counted in `calls`.
     var holdsHistory = false
@@ -55,6 +57,7 @@ final class ScriptedTurnTransport: NetworkTurnTransport, NetworkHistoryTransport
 
     func turnUpdates(_ address: NetworkTurnAddress) async throws -> AsyncThrowingStream<NetworkTurnUpdate, any Error> {
         calls.append(.observe(address.clientTurnID))
+        if !observeFailures.isEmpty { throw observeFailures.removeFirst() }
         let (stream, continuation) = AsyncThrowingStream<NetworkTurnUpdate, any Error>.makeStream()
         observers[address.clientTurnID] = continuation
         return stream

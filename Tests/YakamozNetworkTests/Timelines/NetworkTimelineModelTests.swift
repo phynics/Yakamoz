@@ -133,6 +133,28 @@ struct NetworkTimelineModelTests {
         #expect(model.turns[0].segments == [.text("a long answer")])
     }
 
+    @Test func `a cut answer does not replace a longer live text that has no end`() async throws {
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        transport.emit(.init(sequence: 1, text: .append("a long ans")), for: "one")
+        try await eventually("the live text") { model.turns.first?.segments == [.text("a long ans")] }
+        transport.historyResults = [.success(.init(entries: [entry("one", .answer("wer")), entry("one", .outcome(.completed))], hasMore: true))]
+        await model.loadNewest()
+        #expect(model.turns.map(\.phase) == [.ended(.completed)])
+        #expect(model.turns[0].segments == [.text("a long ans")])
+    }
+
+    @Test func `a history read that ends after detach follows nothing`() async throws {
+        transport.historyResults = [.success(.init(entries: [entry("other", .prompt("from the CLI"), running: true)]))]
+        transport.holdsHistory = true
+        let reading = Task { await model.loadNewest() }
+        try await transport.wait(for: .history(.newest))
+        model.detach()
+        transport.holdsHistory = false
+        await reading.value
+        #expect(!model.isBusy)
+    }
+
     @Test func `reads back until the newest Turn has its start`() async {
         transport.historyResults = [
             .success(.init(entries: [entry("b", .answer("3")), entry("b", .outcome(.completed))], startCursor: "s2", hasMore: true)),

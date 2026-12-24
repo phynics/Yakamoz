@@ -57,12 +57,13 @@ public struct NetworkTurnRunner: Sendable {
         onChange: @escaping @Sendable (NetworkTurnState) async -> Void
     ) async -> NetworkTurnRunEnd {
         var state = state
+        var mayHaveStarted = mayHaveStarted
         var failures = 0
         while true {
             let cursorBefore = state.cursor
             do {
                 return try await attach(
-                    address, prompt: prompt, mayHaveStarted: mayHaveStarted || failures > 0,
+                    address, prompt: prompt, mayHaveStarted: &mayHaveStarted,
                     state: &state, onChange: onChange
                 )
             } catch {
@@ -76,11 +77,12 @@ public struct NetworkTurnRunner: Sendable {
 
     /// Throws when it is useful to attach again.
     ///
-    /// - Parameter mayHaveStarted: An earlier call can have started the Turn.
+    /// - Parameter mayHaveStarted: An earlier call can have started the Turn. Becomes `true`
+    ///   when this one makes the call, and not when it fails before.
     private func attach(
         _ address: NetworkTurnAddress,
         prompt: String?,
-        mayHaveStarted: Bool,
+        mayHaveStarted: inout Bool,
         state: inout NetworkTurnState,
         onChange: @Sendable (NetworkTurnState) async -> Void
     ) async throws -> NetworkTurnRunEnd {
@@ -109,6 +111,8 @@ public struct NetworkTurnRunner: Sendable {
                 }
             }
         }
+        var isRepeatedRun = mayHaveStarted
+        mayHaveStarted = true
         var run = startRun()
         let clock = Task {
             while !Task.isCancelled {
@@ -140,6 +144,7 @@ public struct NetworkTurnRunner: Sendable {
                     // The network can lose the call, and the Node then never hears of the Turn.
                     // The same call again starts the Turn or attaches to it.
                     run.cancel()
+                    isRepeatedRun = true
                     run = startRun()
                 }
             case .observationEnded(nil), .runEnded(nil):
@@ -150,7 +155,7 @@ public struct NetworkTurnRunner: Sendable {
                 // A failed Turn also fails `run`, so ask replay before calling it a refusal.
                 try? await drainReplay(address, into: &state)
                 if state.isFinished { break }
-                if error.leavesOutcomeUnknown || (mayHaveStarted && error.isTargetMissing) { throw error }
+                if error.leavesOutcomeUnknown || (isRepeatedRun && error.isTargetMissing) { throw error }
                 switch error.reasonCode {
                 // A Node that restarted during the Turn answers with these codes, and it has
                 // no terminal update.
