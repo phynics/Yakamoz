@@ -4,13 +4,14 @@ import Foundation
 /// A Node in memory. A test scripts it by adding updates: each update goes into the
 /// replay log, and also to live observers unless the test asks to lose it.
 @MainActor
-final class ScriptedTurnTransport: NetworkTurnTransport {
+final class ScriptedTurnTransport: NetworkTurnTransport, NetworkHistoryTransport {
     enum Call: Equatable {
         case observe(String)
         case run(String, prompt: String)
         case replay(String, after: Int)
         case cancel(String)
         case answer(String, approved: Bool)
+        case history(NetworkHistoryAnchor)
     }
 
     nonisolated let maximumPromptBytes = 1400
@@ -18,6 +19,9 @@ final class ScriptedTurnTransport: NetworkTurnTransport {
     /// `run` throws these, one per call, before it waits for the Turn's end.
     var runFailures: [NetworkCallError] = []
     var replayFailures: [NetworkCallError] = []
+    var historyResults: [Result<NetworkHistoryPage, NetworkCallError>] = []
+    /// While `true`, a history read waits after it was counted in `calls`.
+    var holdsHistory = false
     var replayPageSize = 100
 
     private var log: [String: [NetworkTurnUpdate]] = [:]
@@ -71,5 +75,11 @@ final class ScriptedTurnTransport: NetworkTurnTransport {
 
     func answerPermission(_ permissionID: String, approved: Bool, in address: NetworkTurnAddress) async throws {
         calls.append(.answer(permissionID, approved: approved))
+    }
+
+    func history(timelineID: UUID, from anchor: NetworkHistoryAnchor) async throws -> NetworkHistoryPage {
+        calls.append(.history(anchor))
+        while holdsHistory { try await Task.sleep(for: .milliseconds(5)) }
+        return try historyResults.isEmpty ? NetworkHistoryPage(entries: []) : historyResults.removeFirst().get()
     }
 }
