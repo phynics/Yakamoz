@@ -220,6 +220,11 @@ unreleased (ADR 0004, #42). That commit requires exactly that PositronicKit vers
 two pins move together. Objects from any other protocol major stay listed, marked
 incompatible, with the reason shown.
 
+**Your own Node:** run the Gnostic version that Yakamoz pins, because Gnostic can change its
+wire names without a new protocol major. Yakamoz connects over MQTT only. Later Gnostic
+versions use Zenoh for new Nodes by default; set such a Node to MQTT with
+`gnostic config broker set --transport mqtt`.
+
 ## License
 
 Yakamoz is released under the Apache License, Version 2.0. See [`LICENSE`](LICENSE).
