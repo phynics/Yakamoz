@@ -19,7 +19,9 @@ make test       # generate + run the full test suite (macOS destination)
 make verify     # generate + headless xcodebuild test, failing if zero tests execute
 
 make test TEST_FILTER=InspectableChatIntegrationTests   # single suite/class, either bundle
-make gnostic-smoke    # opt-in real Mosquitto + Gnostic Node smoke test
+make check            # import rules that the compiler cannot check; needs no build
+make test-network     # YakamozNetwork tests only: the fast loop for network work
+make e2e              # opt-in live tests against a private broker and a real Gnostic Node
 ```
 
 `TEST_FILTER` matches a suite/class name in **either** test bundle; `make test` fails when the
@@ -39,12 +41,16 @@ so tests pass locally and trap in CI. Keep the `settings.configs.debug`/`release
 `SWIFT_OPTIMIZATION_LEVEL = "-Onone"` / `DEBUG`. To confirm a build,
 `grep -- '-Onone' .build/verify-xcodebuild.log`.
 
-The opt-in `make gnostic-smoke` target is excluded from `make verify` and CI. It uses
-`GNOSTIC_CONFIG` (default `~/.gnostic/config.json`), starts a temporary `gnostic serve`
-process, and expects Mosquitto on `127.0.0.1:1883`. If Mosquitto is not on `PATH`, the
-target runs its broker probe through `nix-shell -p mosquitto`. Override `YAKAMOZ_GNOSTIC_HOST`,
-`YAKAMOZ_GNOSTIC_PORT`, `YAKAMOZ_GNOSTIC_NAMESPACE`, and `YAKAMOZ_SMOKE_TOOL_ID` when
-needed. The configured Node must advertise at least one Timeline and Workspace.
+`make e2e` is excluded from `make verify` and CI. `Scripts/node-harness.sh` starts a private
+broker and a Node with deterministic Runtimes, so it needs no LLM, no `~/.gnostic`, and no
+running broker. It needs `node`, `npm`, and `mosquitto` (or Nix). Run it for every change to
+`LiveGnosticClientTransport.swift` or to the Gnostic pin: offline tests cannot see a wire
+change. When it fails, read `.build/node-harness/run/node.log`.
+
+The fixture agent answers `fixture reply: <prompt>`. Markers in the prompt change that:
+`[fixture:wait]` runs until it is cancelled (at most 20 s), `[fixture:plan]`,
+`[fixture:thought]`, `[fixture:terminal-error]`. It remembers a cancellation for the whole
+Timeline, so each live test must create its own Timeline.
 
 ## Boundaries
 

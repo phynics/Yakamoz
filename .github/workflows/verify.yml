@@ -54,5 +54,8 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      - name: Check boundaries
+        run: make check
+
       - name: Verify
         run: make verify

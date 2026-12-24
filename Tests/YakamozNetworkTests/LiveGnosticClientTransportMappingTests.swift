@@ -4,65 +4,6 @@ import GnosticProtocol
 import Testing
 @testable import YakamozNetwork
 
-/// The Gnostic-typed half of the opt-in live tests. It lives here because this is the
-/// one test file allowed to import a Gnostic module.
-@MainActor
-enum GnosticLiveProbe {
-    /// Invokes one Workspace tool, detaches the Workspace, and returns the tool's result.
-    static func invokeAndDetach(
-        workspaceID: UUID,
-        timelineID: UUID,
-        toolID: String,
-        value: String,
-        host: String,
-        port: Int,
-        namespace: String
-    ) async throws -> (isSuccess: Bool, output: String) {
-        let session = try await startedSession(identity: "yakamoz-live-smoke-invoke", host: host, port: port, namespace: namespace)
-        do {
-            let client = try session.workspaceClient(timeout: .seconds(5))
-            let result = try await client.invoke(
-                timelineID: timelineID,
-                workspaceID: workspaceID,
-                toolID: toolID,
-                arguments: ["value": .string(value)]
-            )
-            try await client.detach(workspaceID: workspaceID, from: timelineID)
-            await session.stop()
-            return (result.isSuccess, result.output)
-        } catch {
-            await session.stop()
-            throw error
-        }
-    }
-
-    /// One line per catalog record: object type, protocol major, and every known property.
-    static func advertisedObjects(host: String, port: Int, namespace: String) async throws -> [String] {
-        let session = try await startedSession(identity: "yakamoz-live-discovery-raw", host: host, port: port, namespace: namespace)
-        let entries = await session.networkObjects(includeIncompatible: true)
-        await session.stop()
-        return entries.map { entry in
-            let properties = entry.knownProperties.keys.sorted().map { "\($0)=\(entry.knownProperties[$0]!)" }
-            return "objectType=\(entry.objectType) name=\(entry.name) protocolMajor=\(entry.protocolMajor.map(String.init) ?? "nil") compatible=\(entry.isProtocolCompatible) dynamicKeys=\(entry.dynamicProperties.keys.sorted()) \(properties.joined(separator: " "))"
-        }
-    }
-
-    private static func startedSession(identity: String, host: String, port: Int, namespace: String) async throws -> GnosticConsumerSession {
-        let session = try GnosticConsumerSession(
-            broker: GnosticBrokerSettings(host: host, port: port, namespace: namespace, transport: .mqtt),
-            identityName: identity
-        )
-        try await session.start()
-        do {
-            try await session.discover()
-        } catch {
-            await session.stop()
-            throw error
-        }
-        return session
-    }
-}
-
 /// Pins the Gnostic -> module-local mapping performed by
 /// ``LiveGnosticClientTransport``. This is the one test file that imports a Gnostic
 /// module: it builds `NetworkCatalogEntry` fixtures directly, so the mapping is covered

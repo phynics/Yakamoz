@@ -1,4 +1,4 @@
-.PHONY: generate build test verify gnostic-smoke
+.PHONY: generate build test test-network check e2e verify
 
 SHELL := /bin/bash
 # Disable SwiftPM macro prebuilts to avoid incompatible SwiftSyntax prebuilt modules
@@ -11,9 +11,10 @@ XCODEGEN ?= $(or $(realpath $(shell command -v xcodegen 2>/dev/null)),xcodegen)
 PBXPROJ = Yakamoz.xcodeproj/project.pbxproj
 TEST_DESTINATION = platform=macOS
 TEST_SCHEME ?= Yakamoz
-# A filter names a suite/class in either test bundle; scope it to both so a
-# network-suite name no longer resolves to zero tests.
-TEST_FILTER_ARG = $(if $(TEST_FILTER),-only-testing:YakamozTests/$(TEST_FILTER) -only-testing:YakamozNetworkTests/$(TEST_FILTER),)
+# A filter names a suite/class in any bundle of the scheme; xcodebuild refuses a bundle
+# that the scheme does not have.
+TEST_BUNDLES = $(if $(filter YakamozNetwork,$(TEST_SCHEME)),YakamozNetworkTests,YakamozTests YakamozNetworkTests)
+TEST_FILTER_ARG = $(if $(TEST_FILTER),$(foreach bundle,$(TEST_BUNDLES),-only-testing:$(bundle)/$(TEST_FILTER)),)
 DERIVED_DATA_PATH = $(CURDIR)/DerivedData
 SOURCE_PACKAGES_PATH = $(CURDIR)/.build/SourcePackages
 TEST_LOG = $(CURDIR)/.build/test-xcodebuild.log
@@ -58,5 +59,16 @@ verify: generate
 		exit 1; \
 	fi
 
-gnostic-smoke:
-	@./Scripts/gnostic-smoke.sh
+# The network client only: the loop to use while you change YakamozNetwork.
+test-network:
+	@$(MAKE) test TEST_SCHEME=YakamozNetwork
+
+# Rules that the compiler cannot check. Needs no build.
+check:
+	@./Scripts/check-boundaries.sh
+
+# Live suites against a private broker and a Gnostic Node. Needs node, npm and mosquitto.
+e2e: generate
+	@# The harness builds the Node from this checkout, so move it to the pinned revision first.
+	xcodebuild -project Yakamoz.xcodeproj -scheme YakamozNetwork $(XCODEBUILD_FLAGS) -resolvePackageDependencies
+	@./Scripts/node-harness.sh $(MAKE) test-network
