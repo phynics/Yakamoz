@@ -279,6 +279,85 @@ struct LiveGnosticClientTransportMappingTests {
         #expect(LiveGnosticClientTransport.map(entry(objectType: "")) == nil)
     }
 
+    // MARK: - Turn updates
+
+    @Test func `text maps to append and replace`() {
+        #expect(LiveGnosticClientTransport.turnUpdate(TurnUpdate(sequence: 1, kind: .assistantText, text: "Hel"))
+            == .init(sequence: 1, text: .append("Hel")))
+        #expect(LiveGnosticClientTransport.turnUpdate(TurnUpdate(sequence: 2, kind: .assistantTextSnapshot, text: "Hello"))
+            == .init(sequence: 2, text: .replace("Hello")))
+        #expect(LiveGnosticClientTransport.turnUpdate(TurnUpdate(sequence: 3, kind: .thought, text: "Hm"))
+            == .init(sequence: 3, thought: "Hm"))
+    }
+
+    @Test func `tools and permissions map with typed states`() {
+        let update = TurnUpdate(
+            sequence: 3, kind: .toolState,
+            toolStates: [TurnToolState(toolCallID: "a", title: "Shell", status: "in_progress", content: nil),
+                         TurnToolState(toolCallID: "b", title: nil, status: "from the future", content: "done")],
+            permissionStates: [TurnPermissionState(correlationID: "c", toolCallID: "a", title: "Write", status: "connection_lost")]
+        )
+        #expect(LiveGnosticClientTransport.turnUpdate(update) == .init(
+            sequence: 3,
+            tools: [.init(id: "a", title: "Shell", status: .inProgress), .init(id: "b", status: .unknown, content: "done")],
+            permissions: [.init(id: "c", toolCallID: "a", title: "Write", status: .connectionLost)]
+        ))
+    }
+
+    @Test(arguments: [
+        (TurnUpdate(sequence: 1, kind: .completion, terminal: true), NetworkTurnOutcome.completed),
+        (TurnUpdate(sequence: 1, kind: .completion, terminal: true, reasonCode: "endedUnspecified"), .endedUnspecified),
+        (TurnUpdate(sequence: 1, kind: .cancellation, terminal: true), .cancelled),
+        (TurnUpdate(sequence: 1, kind: .error, terminal: true, reasonCode: "insertionUnknown"), .insertionUnknown),
+        (TurnUpdate(sequence: 1, kind: .error, text: "Gone", terminal: true, reasonCode: "acpAgentFailure"),
+         .failed(reasonCode: "acpAgentFailure", message: "Gone")),
+    ])
+    func `a terminal update maps to its outcome`(update: TurnUpdate, outcome: NetworkTurnOutcome) {
+        #expect(LiveGnosticClientTransport.turnUpdate(update).outcome == outcome)
+    }
+
+    @Test func `a retention snapshot maps every part`() {
+        let update = TurnUpdate(
+            sequence: 7, kind: .assistantTextSnapshot, text: "All",
+            toolStates: [TurnToolState(toolCallID: "a", title: "Shell", status: "completed", content: "ok")],
+            permissionStates: [TurnPermissionState(correlationID: "c", toolCallID: "a", title: "Write", status: "pending")],
+            plans: [TurnPlan(planID: "p", entries: [TurnPlanEntry(content: "Look", priority: "high", status: "completed")], truncated: true)]
+        )
+        #expect(LiveGnosticClientTransport.turnUpdate(update) == .init(
+            sequence: 7, text: .replace("All"),
+            plans: [.init(id: "p", entries: [.init(content: "Look", priority: "high", status: "completed")], isTruncated: true)],
+            tools: [.init(id: "a", title: "Shell", status: .completed, content: "ok")],
+            permissions: [.init(id: "c", toolCallID: "a", title: "Write", status: .pending)]
+        ))
+    }
+
+    @Test func `history entries map to their content`() {
+        func content(_ kind: TimelineHistoryEntryKind, _ text: String? = nil, _ outcome: TurnTerminalOutcome? = nil) -> NetworkHistoryEntry.Content? {
+            LiveGnosticClientTransport.historyEntry(TimelineHistoryEntry(
+                clientTurnID: "t", turnSequence: 1, part: 0, kind: kind, text: text, outcome: outcome, timestamp: .now
+            ))?.content
+        }
+        #expect(content(.prompt, "Hi") == .prompt("Hi"))
+        #expect(content(.assistantText, "Hello") == .answer("Hello"))
+        #expect(content(.outcome, nil, .unavailable) == .outcome(.unavailable))
+        #expect(content(.outcome, nil, .failed) == .outcome(.failed(reasonCode: nil, message: nil)))
+        #expect(content(.outcome) == .outcome(.endedUnspecified))
+    }
+
+    @Test func `a refusal keeps the code and the explanation of the Node`() {
+        let refusal = GnosticTurnClientError.callFailed(reasonCode: "somethingNew", statusCode: 409, retryable: true, message: "Try later.")
+        let error = LiveGnosticClientTransport.callError(refusal)
+        #expect(error == NetworkCallError(reasonCode: "somethingNew", isRetryable: true, detail: "Try later."))
+        #expect(error.localizedDescription == "Try later.")
+        #expect(LiveGnosticClientTransport.callError(GnosticTurnClientError.timelineUnavailable(UUID())).isTargetMissing)
+    }
+
+    @Test func `an unknown update keeps its sequence`() {
+        // The cursor must move past it, or every later update looks like a gap.
+        #expect(LiveGnosticClientTransport.turnUpdate(TurnUpdate(sequence: 9, kind: "me.atkn.gnostic.something.new"))
+            == .init(sequence: 9))
+    }
+
     // MARK: - Turn updates (issue #10)
 
     @Test("Assistant text and snapshots map to their module-local cases")

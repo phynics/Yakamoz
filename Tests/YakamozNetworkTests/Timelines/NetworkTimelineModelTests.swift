@@ -1,0 +1,254 @@
+import Foundation
+import Testing
+@testable import YakamozNetwork
+
+@Suite("Network Timeline model", .timeLimit(.minutes(1)))
+@MainActor
+struct NetworkTimelineModelTests {
+    private let transport = ScriptedTurnTransport()
+    private let model: NetworkTimelineModel
+
+    init() {
+        var ids = ["one", "two", "three"].makeIterator()
+        model = NetworkTimelineModel(
+            timelineID: UUID(), transport: transport,
+            policy: .init(silence: .seconds(60), maximumAttempts: 2, retryDelay: .milliseconds(5)),
+            makeTurnID: { ids.next() ?? "extra" }
+        )
+    }
+
+    private func entry(_ id: String, _ content: NetworkHistoryEntry.Content, running: Bool = false) -> NetworkHistoryEntry {
+        NetworkHistoryEntry(clientTurnID: id, content: content, timestamp: .now, turnIsRunning: running)
+    }
+
+    @Test func `joins the parts of one Turn across two pages`() async {
+        transport.historyResults = [
+            .success(.init(entries: [entry("a", .answer("world")), entry("a", .outcome(.completed))], startCursor: "s", endCursor: "e", hasMore: true)),
+            .success(.init(entries: [entry("a", .prompt("hi")), entry("a", .answer("hello "))], startCursor: "s0")),
+        ]
+        await model.loadNewest()
+        await model.loadOlder()
+        #expect(model.turns.map(\.prompt) == ["hi"])
+        #expect(model.turns[0].segments == [.text("hello world")])
+        #expect(transport.calls == [.history(.newest), .history(.before("s"))])
+    }
+
+    @Test func `sends, ends and does not show the Turn twice`() async throws {
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        #expect(model.turns.map(\.phase) == [.running])
+        transport.historyResults = [.success(.init(entries: [entry("one", .prompt("hi")), entry("one", .answer("ok")), entry("one", .outcome(.completed))]))]
+        transport.emit(.init(sequence: 1, text: .append("draft ok")), for: "one")
+        transport.emit(.init(sequence: 2, tools: [.init(id: "t", title: "Read", status: .completed)]), for: "one")
+        transport.emit(.init(sequence: 3, outcome: .completed), for: "one")
+        try await eventually("history") { model.history.entries.count == 3 }
+        #expect(model.turns.count == 1)
+        // The text is the journal's; the tool is known only from live updates.
+        #expect(model.turns[0].segments == [.tool("t"), .text("ok")])
+        #expect(!model.isBusy)
+    }
+
+    @Test func `follows a Turn that history shows as running`() async throws {
+        transport.historyResults = [.success(.init(entries: [entry("other", .prompt("from the CLI"), running: true)]))]
+        await model.loadNewest()
+        try await transport.wait(for: .replay("other", after: 0))
+        #expect(transport.runCount("other") == 0)
+        transport.emit(.init(sequence: 1, text: .append("hello")), for: "other")
+        try await eventually("the live text") { model.turns.first?.segments == [.text("hello")] }
+        #expect(model.turns[0].prompt == "from the CLI")
+    }
+
+    @Test func `retries a refused Turn with the same ID`() async throws {
+        transport.runFailures = [NetworkCallError(reasonCode: "timelineBusy", isRetryable: true)]
+        model.send("hi")
+        try await eventually("the refusal") { if case .refused = model.turns.first?.phase { true } else { false } }
+        model.retry("one")
+        try await eventually("the second run") { transport.runCount("one") == 2 }
+        #expect(model.turns.count == 1)
+        #expect(model.turns[0].phase == .running)
+    }
+
+    @Test func `history ends a Turn that the client lost`() async throws {
+        let offline = NetworkCallError(reasonCode: "providerOffline")
+        transport.runFailures = [offline, offline]
+        transport.replayFailures = [offline, offline]
+        model.send("hi")
+        try await eventually("the loss") { model.turns.first?.phase == .observationLost(offline) }
+        transport.historyResults = [.success(.init(entries: [
+            entry("one", .prompt("hi")), entry("one", .answer("ok")), entry("one", .outcome(.completed)),
+        ]))]
+        await model.loadNewest()
+        #expect(model.turns.map(\.phase) == [.ended(.completed)])
+        #expect(model.turns[0].segments == [.text("ok")])
+    }
+
+    @Test func `refuses a prompt that is too long`() {
+        #expect(!model.send(String(repeating: "é", count: 701)))
+        #expect(model.errorMessage?.contains("1402 bytes") == true)
+        #expect(model.turns.isEmpty)
+    }
+
+    @Test func `a pending permission does not hold back the end`() async throws {
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        transport.emit(.init(sequence: 1, permissions: [.init(id: "1", toolCallID: "t", title: "Run", status: .pending)]), for: "one")
+        try await eventually("the request") { model.turns[0].pendingPermissions.count == 1 }
+        let permission = model.turns[0].pendingPermissions[0]
+        transport.emit(.init(sequence: 2, outcome: .cancelled), for: "one")
+        try await eventually("the end") { !model.isBusy }
+        await model.answer(permission, in: "one", approved: true)
+        #expect(!transport.calls.contains(.answer("1", approved: true)))
+    }
+
+    @Test func `reads the newest history again when the cursor is stale`() async {
+        transport.historyResults = [
+            .success(.init(entries: [entry("old", .prompt("a"))], startCursor: "s", hasMore: true)),
+            .failure(NetworkCallError(reasonCode: "historyCursorInvalid")),
+            .success(.init(entries: [entry("new", .prompt("b"))])),
+        ]
+        await model.loadNewest()
+        await model.loadOlder()
+        #expect(model.turns.map(\.id) == ["new"])
+        #expect(model.errorMessage == nil)
+    }
+
+    private func whole(_ id: String) -> [NetworkHistoryEntry] {
+        [entry(id, .prompt("ask \(id)")), entry(id, .answer("answer \(id)")), entry(id, .outcome(.completed))]
+    }
+
+    /// Sends one message and ends it. `page` is what history then says.
+    private func finishTurn(_ id: String, prompt: String = "hi", page: NetworkHistoryPage) async throws {
+        model.send(prompt)
+        try await transport.wait(for: .run(id, prompt: prompt))
+        transport.historyResults = [.success(page)]
+        transport.emit(.init(sequence: 1, text: .append("a long answer")), for: id)
+        transport.emit(.init(sequence: 2, outcome: .completed), for: id)
+        try await eventually("history") { model.history.turns.contains { $0.id == id } && !model.isLoadingHistory }
+    }
+
+    @Test func `a page that starts inside a Turn does not cut the live Turn`() async throws {
+        // No start cursor, so the model cannot read the rest.
+        try await finishTurn("one", page: .init(entries: [entry("one", .answer("answer")), entry("one", .outcome(.completed))], hasMore: true))
+        #expect(model.turns.map(\.prompt) == ["hi"])
+        #expect(model.turns[0].segments == [.text("a long answer")])
+    }
+
+    @Test func `a cut answer does not replace a longer live text that has no end`() async throws {
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        transport.emit(.init(sequence: 1, text: .append("a long ans")), for: "one")
+        try await eventually("the live text") { model.turns.first?.segments == [.text("a long ans")] }
+        transport.historyResults = [.success(.init(entries: [entry("one", .answer("wer")), entry("one", .outcome(.completed))], hasMore: true))]
+        await model.loadNewest()
+        #expect(model.turns.map(\.phase) == [.ended(.completed)])
+        #expect(model.turns[0].segments == [.text("a long ans")])
+    }
+
+    @Test func `a history read that ends after detach follows nothing`() async throws {
+        transport.historyResults = [.success(.init(entries: [entry("other", .prompt("from the CLI"), running: true)]))]
+        transport.holdsHistory = true
+        let reading = Task { await model.loadNewest() }
+        try await transport.wait(for: .history(.newest))
+        model.detach()
+        transport.holdsHistory = false
+        await reading.value
+        #expect(!model.isBusy)
+    }
+
+    @Test func `reads back until the newest Turn has its start`() async {
+        transport.historyResults = [
+            .success(.init(entries: [entry("b", .answer("3")), entry("b", .outcome(.completed))], startCursor: "s2", hasMore: true)),
+            .success(.init(entries: [entry("b", .prompt("part")), entry("b", .answer("2"))], startCursor: "s1", hasMore: true)),
+            .success(.init(entries: [entry("a", .outcome(.completed)), entry("b", .prompt("first "))], startCursor: "s0", hasMore: true)),
+        ]
+        await model.loadNewest()
+        #expect(model.turns.last?.prompt == "first part")
+        #expect(model.turns.last?.segments == [.text("23")])
+        #expect(transport.calls == [.history(.newest), .history(.before("s2")), .history(.before("s1"))])
+    }
+
+    @Test func `an older Turn does not move below newer ones after a reload`() async throws {
+        try await finishTurn("one", page: .init(entries: whole("one"), endCursor: "e"))
+        transport.historyResults = [.success(.init(entries: whole("x") + whole("y"), startCursor: "s", hasMore: true))]
+        await model.loadNewest()
+        #expect(model.turns.map(\.id) == ["x", "y"])
+        transport.historyResults = [.success(.init(entries: whole("one")))]
+        await model.loadOlder()
+        #expect(model.turns.map(\.id) == ["one", "x", "y"])
+    }
+
+    @Test func `reads history one page after the other`() async throws {
+        transport.historyResults = [.success(.init(entries: whole("b1") + whole("b2"), startCursor: "s", endCursor: "e", hasMore: true))]
+        await model.loadNewest()
+        transport.historyResults = [
+            .success(.init(entries: whole("a"), startCursor: "s0")),
+            .success(.init(entries: whole("c"), endCursor: "e2")),
+        ]
+        transport.holdsHistory = true
+        let reads = [Task { await model.loadOlder() }, Task { await model.loadLater() }, Task { await model.loadOlder() }]
+        try await transport.wait(for: .history(.before("s")))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(transport.calls.count == 2)
+        #expect(model.isLoadingHistory)
+        transport.holdsHistory = false
+        for read in reads { await read.value }
+        #expect(model.turns.map(\.id) == ["a", "b1", "b2", "c"])
+        #expect(transport.calls == [.history(.newest), .history(.before("s")), .history(.after("e"))])
+        #expect(!model.isLoadingHistory)
+    }
+
+    @Test func `follows a Turn that another client started meanwhile`() async throws {
+        try await finishTurn("one", page: .init(entries: whole("one") + [entry("other", .prompt("next"), running: true)], endCursor: "e"))
+        try await transport.wait(for: .replay("other", after: 0))
+        #expect(model.isBusy)
+    }
+
+    @Test func `looks for a lost Turn by sending the same message with the same ID`() async throws {
+        let offline = NetworkCallError(reasonCode: "providerOffline")
+        transport.runFailures = [offline, offline]
+        transport.replayFailures = [offline, offline]
+        model.send("hi")
+        try await eventually("the loss") { !model.isBusy }
+        // The Node is not back yet. That is still a loss and not a refusal.
+        let missing = NetworkCallError(reasonCode: "timelineUnavailable")
+        transport.runFailures = [missing, missing]
+        model.retry("one")
+        try await eventually("the second loss") { model.turns[0].phase == .observationLost(missing) }
+        model.retry("one")
+        try await eventually("the fifth run") { transport.runCount("one") == 5 }
+        #expect(transport.calls.last { if case .run = $0 { true } else { false } } == .run("one", prompt: "hi"))
+    }
+
+    @Test func `an ended Turn offers no permission`() async throws {
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        transport.emit(.init(sequence: 1, permissions: [.init(id: "1", toolCallID: "t", title: "Run", status: .pending)]), for: "one")
+        try await eventually("the request") { model.turns[0].pendingPermissions.count == 1 }
+        transport.historyResults = [.success(.init(entries: [entry("one", .prompt("hi")), entry("one", .outcome(.insertionUnknown))]))]
+        await model.loadNewest()
+        #expect(model.turns[0].phase == .ended(.insertionUnknown))
+        #expect(model.turns[0].pendingPermissions.isEmpty)
+    }
+
+    @Test func `history ends a followed Turn that has no terminal update`() async throws {
+        let model = NetworkTimelineModel(
+            timelineID: UUID(), transport: transport,
+            policy: .init(silence: .milliseconds(20), maximumAttempts: 2, retryDelay: .milliseconds(5))
+        )
+        transport.historyResults = [.success(.init(entries: [entry("other", .prompt("a"), running: true)], endCursor: "e"))]
+        await model.loadNewest()
+        transport.historyResults = [.success(.init(entries: [entry("other", .outcome(.insertionUnknown))]))]
+        try await eventually("the end") { !model.isBusy }
+        #expect(model.turns.map(\.phase) == [.ended(.insertionUnknown)])
+    }
+
+    @Test func `tells an empty history from one that did not load`() async {
+        transport.historyResults = [.failure(NetworkCallError(reasonCode: "callTimedOut"))]
+        await model.loadNewest()
+        #expect(!model.hasLoadedHistory)
+        #expect(model.errorMessage != nil)
+        await model.loadNewest()
+        #expect(model.hasLoadedHistory)
+        #expect(model.errorMessage == nil)
+    }
+}

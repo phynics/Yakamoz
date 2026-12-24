@@ -25,11 +25,18 @@ public struct NetworkCatalogState: Equatable, Sendable {
         ascendants.isEmpty && timelines.isEmpty && workspaces.isEmpty
     }
 
+    /// The identity of every object.
+    public var keys: [NetworkObjectKey] {
+        Array(ascendants.keys) + Array(timelines.keys) + Array(workspaces.keys)
+    }
+
     /// Applies one transport event to the catalog.
     ///
     /// `.connectionLost` is a session concern and does not change the catalog.
     public mutating func apply(_ event: GnosticTransportEvent) {
         switch event {
+        case .catalogReset:
+            self = NetworkCatalogState()
         case let .discovered(object):
             insert(object)
         case let .deadvertised(key):

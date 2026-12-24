@@ -6,6 +6,8 @@ import Foundation
 /// ``DiscoveredNetworkObject`` inside `LiveGnosticClientTransport`, so no Gnostic symbol
 /// crosses this boundary.
 public enum GnosticTransportEvent: Sendable, Equatable {
+    /// The connection was opened or closed. Everything discovered before is out of date.
+    case catalogReset
     /// A supported object was advertised or resolved.
     case discovered(DiscoveredNetworkObject)
     /// A previously listed object was deadvertised by its provider.
@@ -207,7 +209,8 @@ public protocol GnosticClientTransport: Sendable {
 
     /// Observes catalog changes and connection loss for the lifetime of the transport.
     ///
-    /// The returned stream is long-lived; a consumer iterates it until it cancels.
+    /// Every call returns a new stream and ends the previous one, so a stopped session can
+    /// observe again.
     func events() async -> AsyncStream<GnosticTransportEvent>
 
     /// Runs one identified remote Turn and streams its progress.
