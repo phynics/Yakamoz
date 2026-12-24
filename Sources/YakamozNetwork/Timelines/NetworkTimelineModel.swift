@@ -1,0 +1,317 @@
+import Foundation
+import Observation
+
+/// One Turn in the transcript.
+public struct NetworkTranscriptTurn: Sendable, Equatable, Identifiable {
+    public enum Phase: Sendable, Equatable {
+        case running
+        case ended(NetworkTurnOutcome)
+        /// The Node did not start it. ``NetworkTimelineModel/retry(_:)`` sends it again.
+        case refused(NetworkCallError)
+        case observationLost(NetworkCallError)
+    }
+
+    /// The client Turn ID.
+    public let id: String
+    public let prompt: String
+    public let segments: [NetworkTurnSegment]
+    public let tools: [NetworkTurnTool]
+    public let plans: [NetworkTurnPlan]
+    public let pendingPermissions: [NetworkTurnPermission]
+    public let phase: Phase
+}
+
+/// The transcript and the actions of one open Timeline.
+///
+/// The model outlives its view: closing or switching the view never stops a Turn.
+@MainActor
+@Observable
+public final class NetworkTimelineModel {
+    private struct FollowedTurn {
+        let prompt: String
+        /// The message, if this client sent it. A prompt from history can be cut, and the
+        /// Node refuses the same Turn ID with a different message.
+        let sentPrompt: String?
+        var state = NetworkTurnState()
+        var end: NetworkTurnRunEnd?
+    }
+
+    public let timelineID: UUID
+    public private(set) var history = NetworkHistory()
+    public private(set) var isLoadingHistory = false
+    /// `false` until one read succeeded. Before that, an empty history means nothing.
+    public private(set) var hasLoadedHistory = false
+    public var errorMessage: String? { actionError ?? historyError }
+    private var actionError: String?
+    private var historyError: String?
+    /// Followed Turns by client Turn ID. A Turn stays here after it ends, because history
+    /// holds no tools, thoughts, plans or failure reasons.
+    private var followed: [String: FollowedTurn] = [:]
+    private var followedOrder: [String] = []
+    /// Every Turn that history held once. When history lacks one now, that Turn is older than
+    /// the loaded part, not newer. (A running Turn is always the newest.)
+    private var recorded: Set<String> = []
+
+    private let transport: any NetworkTurnTransport & NetworkHistoryTransport
+    private let runner: NetworkTurnRunner
+    private let makeTurnID: () -> String
+    private var tasks: [String: Task<Void, Never>] = [:]
+    private var lastRead: Task<Void, Never>?
+
+    public init(
+        timelineID: UUID,
+        transport: any NetworkTurnTransport & NetworkHistoryTransport,
+        policy: NetworkTurnRunner.Policy = .init(),
+        makeTurnID: @escaping () -> String = { UUID().uuidString.lowercased() }
+    ) {
+        self.timelineID = timelineID
+        self.transport = transport
+        self.makeTurnID = makeTurnID
+        runner = NetworkTurnRunner(transport: transport, policy: policy)
+    }
+
+    // MARK: - Transcript
+
+    /// History first, then the followed Turns history does not have yet.
+    public var turns: [NetworkTranscriptTurn] {
+        let past = history.turns
+        let known = Set(past.map(\.id))
+        let isNew: (String) -> Bool = { [recorded, tasks] in !recorded.contains($0) || tasks[$0] != nil }
+        return past.map(merge) + followedOrder.filter { !known.contains($0) && isNew($0) }.compactMap { id in
+            followed[id].map { row(id: id, prompt: $0.prompt, turn: $0) }
+        }
+    }
+
+    public var isBusy: Bool { !tasks.isEmpty }
+
+    private func merge(_ past: NetworkHistoryTurn) -> NetworkTranscriptTurn {
+        guard let turn = followed[past.id] else {
+            return NetworkTranscriptTurn(
+                id: past.id, prompt: past.prompt,
+                segments: past.answer.isEmpty ? [] : [.text(past.answer)],
+                tools: [], plans: [], pendingPermissions: [],
+                phase: past.outcome.map { .ended($0) } ?? .running
+            )
+        }
+        let prompt = past.prompt.utf8.count > turn.prompt.utf8.count ? past.prompt : turn.prompt
+        return row(id: past.id, prompt: prompt, turn: turn, past: past)
+    }
+
+    /// - Parameter past: The same Turn from history.
+    private func row(id: String, prompt: String, turn: FollowedTurn, past: NetworkHistoryTurn? = nil) -> NetworkTranscriptTurn {
+        let state = turn.state
+        // The live text can hold a draft that the Runtime replaced later. History is exact
+        // when it holds the end and the start. A page can start inside a Turn.
+        var segments = state.segments
+        if let past, past.outcome != nil, !past.answerIsCut || !state.isFinished, past.answer != state.text {
+            segments.removeAll { if case .text = $0 { true } else { false } }
+            if !past.answer.isEmpty { segments.append(.text(past.answer)) }
+        }
+        // The live outcome comes first, because only it has the reason of a failure.
+        let phase: NetworkTranscriptTurn.Phase = if let outcome = state.outcome ?? past?.outcome {
+            .ended(outcome)
+        } else {
+            switch turn.end {
+            case let .refused(error): .refused(error)
+            case let .observationLost(error): .observationLost(error)
+            case .finished, .detached, nil: .running
+            }
+        }
+        let isEnded = if case .ended = phase { true } else { false }
+        return NetworkTranscriptTurn(
+            id: id, prompt: prompt, segments: segments, tools: state.tools,
+            plans: state.plans, pendingPermissions: isEnded ? [] : state.pendingPermissions, phase: phase
+        )
+    }
+
+    // MARK: - History
+
+    /// Loads the newest Turns and follows one that is already running.
+    public func loadNewest() async {
+        await inOrder { await self.readNewest() }
+    }
+
+    public func loadOlder() async {
+        await inOrder { await self.readBack(toStartOf: self.history.turns.first?.id) }
+    }
+
+    /// Reads what followed the last loaded entry, for example after a Turn ended.
+    public func loadLater() async {
+        await inOrder { await self.readLater() }
+    }
+
+    /// Runs one read after the other. Two reads at the same time use the same cursor, and
+    /// then a page appears twice or a part is missing.
+    private func inOrder(_ read: @escaping @MainActor () async -> Void) async {
+        isLoadingHistory = true
+        let previous = lastRead
+        let task = Task {
+            await previous?.value
+            await read()
+        }
+        lastRead = task
+        await task.value
+        if lastRead == task { isLoadingHistory = false }
+    }
+
+    private func readNewest() async {
+        guard await read(.newest, { $0.replace(with: $1) }) else { return }
+        for turn in history.turns where turn.isRunning && followed[turn.id]?.state.isFinished != true { follow(turn) }
+        await readBack(toStartOf: history.turns.last?.id)
+    }
+
+    /// Reads until the Turn has its start. One page can be smaller than one Turn, and only an
+    /// older Turn in front of it proves that nothing is missing.
+    private func readBack(toStartOf turnID: String?) async {
+        while history.hasOlder, let cursor = history.startCursor, history.turns.first?.id == turnID {
+            guard await read(.before(cursor), { $0.prepend($1) }) else { return }
+        }
+    }
+
+    private func readLater() async {
+        guard var cursor = history.endCursor else { return await readNewest() }
+        while true {
+            var next: String?
+            await read(.after(cursor)) {
+                $0.append($1)
+                next = $1.hasMore ? $1.endCursor : nil
+            }
+            guard let next else { break }
+            cursor = next
+        }
+        // Another client can have started a Turn. A Turn that was followed before is not
+        // followed again here, because a lost one would then repeat without an end.
+        for turn in history.turns where turn.isRunning && followed[turn.id] == nil { follow(turn) }
+    }
+
+    /// Returns `false` when nothing was read.
+    @discardableResult
+    private func read(
+        _ anchor: NetworkHistoryAnchor,
+        _ update: (inout NetworkHistory, NetworkHistoryPage) -> Void
+    ) async -> Bool {
+        do {
+            let page = try await transport.history(timelineID: timelineID, from: anchor)
+            update(&history, page)
+            recorded.formUnion(page.entries.map(\.clientTurnID))
+            hasLoadedHistory = true
+            historyError = nil
+            return true
+        } catch let error as NetworkCallError where error.reasonCode == "historyCursorInvalid" && anchor != .newest {
+            history = NetworkHistory()
+            await readNewest()
+            return false
+        } catch {
+            historyError = error.localizedDescription
+            return false
+        }
+    }
+
+    private func follow(_ turn: NetworkHistoryTurn) {
+        guard tasks[turn.id] == nil else { return }
+        start(turn.id, prompt: followed[turn.id]?.sentPrompt, shownPrompt: turn.prompt)
+    }
+
+    // MARK: - Turns
+
+    /// Returns `false` when the message is too long. Keep the draft in that case.
+    @discardableResult
+    public func send(_ prompt: String) -> Bool {
+        let bytes = prompt.utf8.count
+        guard bytes <= transport.maximumPromptBytes else {
+            actionError = NetworkCallError(
+                reasonCode: "promptTooLong",
+                detail: "It has \(bytes) bytes and the limit is \(transport.maximumPromptBytes)."
+            ).localizedDescription
+            return false
+        }
+        actionError = nil
+        start(makeTurnID(), prompt: prompt, shownPrompt: prompt)
+        return true
+    }
+
+    /// Sends a refused Turn again, or looks for a lost one. Both use the same Turn ID, so
+    /// the Node never runs the work twice.
+    public func retry(_ turnID: String) {
+        guard tasks[turnID] == nil, let turn = followed[turnID] else { return }
+        switch turn.end {
+        case .refused: start(turnID, prompt: turn.prompt, shownPrompt: turn.prompt)
+        // The Node may never have received it, so send our own message again.
+        case .observationLost: start(turnID, prompt: turn.sentPrompt, shownPrompt: turn.prompt)
+        case .finished, .detached, nil: break
+        }
+    }
+
+    /// Asks the Node to stop the Turn. The Turn ends when its terminal update arrives.
+    public func cancel(_ turnID: String) async {
+        do {
+            let accepted = try await transport.cancelTurn(address(turnID))
+            if !accepted { actionError = "The Turn had already ended." }
+        } catch {
+            actionError = "The Node did not confirm the cancellation. \(error.localizedDescription)"
+        }
+    }
+
+    public func answer(_ permission: NetworkTurnPermission, in turnID: String, approved: Bool) async {
+        guard let turn = turns.first(where: { $0.id == turnID }),
+              turn.pendingPermissions.contains(where: { $0.id == permission.id })
+        else { return }
+        do {
+            try await transport.answerPermission(permission.id, approved: approved, in: address(turnID))
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    /// Stops following every Turn. The Turns keep running on their Node.
+    public func detach() {
+        for task in tasks.values { task.cancel() }
+        tasks = [:]
+    }
+
+    private func address(_ turnID: String) -> NetworkTurnAddress {
+        NetworkTurnAddress(timelineID: timelineID, clientTurnID: turnID)
+    }
+
+    private func start(_ turnID: String, prompt: String?, shownPrompt: String) {
+        if followed[turnID] == nil {
+            followed[turnID] = FollowedTurn(prompt: shownPrompt, sentPrompt: prompt)
+            followedOrder.append(turnID)
+        }
+        let mayHaveStarted = if case .observationLost = followed[turnID]?.end { true } else { false }
+        followed[turnID]?.end = nil
+        let state = followed[turnID]?.state ?? NetworkTurnState()
+        let address = address(turnID)
+        let runner = runner
+        tasks[turnID] = Task { [weak self] in
+            let end = await runner.follow(
+                address, prompt: prompt, from: state, mayHaveStarted: mayHaveStarted
+            ) { [weak self] state in
+                await self?.update(turnID, state)
+            }
+            guard !Task.isCancelled else { return }
+            self?.finish(turnID, end)
+            switch end {
+            case .finished, .observationLost: await self?.loadLater()
+            case .refused, .detached: break
+            }
+        }
+    }
+
+    private func update(_ turnID: String, _ state: NetworkTurnState) async {
+        let isQuiet = followed[turnID]?.state == state && !state.isFinished
+        followed[turnID]?.state = state
+        guard isQuiet else { return }
+        // Replay had nothing new. After a restart, the Node has no terminal update for the
+        // Turn, and only history knows that it ended.
+        await loadLater()
+        guard !Task.isCancelled, history.turns.contains(where: { $0.id == turnID && $0.outcome != nil }) else { return }
+        tasks[turnID]?.cancel()
+        finish(turnID, .finished)
+    }
+
+    private func finish(_ turnID: String, _ end: NetworkTurnRunEnd) {
+        followed[turnID]?.end = end
+        tasks[turnID] = nil
+    }
+}
