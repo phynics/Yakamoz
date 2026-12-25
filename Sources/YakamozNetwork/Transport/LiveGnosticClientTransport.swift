@@ -538,6 +538,7 @@ extension LiveGnosticClientTransport: NetworkInspectionTransport {
     public func wireEvents() async throws -> AsyncStream<NetworkWireEvent> {
         guard let session else { throw NetworkCallError(reasonCode: "notConnected") }
         let events = await session.rawEvents()
+        guard session === self.session else { throw NetworkCallError(reasonCode: "notConnected") }
         return AsyncStream { continuation in
             let task = Task {
                 for await event in events { continuation.yield(Self.wireEvent(event)) }

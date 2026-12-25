@@ -9,7 +9,7 @@ import YakamozNetwork
 @MainActor
 @Observable
 final class UICoordinator {
-    /// Bumped by Command-N. `NetworkSidebarSection` observes it to open the sheet for a new Timeline.
+    /// Bumped by Command-N. `NetworkTimelineDialogsView` observes it to open the sheet for a new Timeline.
     private(set) var newTimelineToken = 0
     /// Bumped by Command-I. `NetworkChatView` observes it to toggle the inspector.
     private(set) var toggleInspectorToken = 0
@@ -51,7 +51,7 @@ struct YakamozCommands: Commands {
             Button("New Timeline") { coordinator.requestNewTimeline() }
                 .keyboardShortcut("n", modifiers: .command)
                 // The same condition as for the plus button in the sidebar.
-                .disabled(!session.state.isOnline || session.catalog.sortedRuntimes.isEmpty)
+                .disabled(!session.state.isOnline || session.usableRuntimes.isEmpty)
         }
 
         CommandMenu("Inspector") {

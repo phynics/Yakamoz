@@ -8,12 +8,18 @@ struct NetworkRootView: View {
     let actions: any NetworkTimelineActions
 
     @State private var selection: NetworkSidebarSelection?
+    @State private var dialogs = NetworkTimelineDialogs()
 
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
                 NetworkSidebarSection(
-                    session: session, actions: actions, timelines: timelines, selection: $selection
+                    session: session, timelines: timelines, dialogs: dialogs, selection: $selection
+                )
+            }
+            .background {
+                NetworkTimelineDialogsView(
+                    dialogs: dialogs, session: session, actions: actions, onOpen: { selection = .timeline($0) }
                 )
             }
             .navigationTitle("Yakamoz")

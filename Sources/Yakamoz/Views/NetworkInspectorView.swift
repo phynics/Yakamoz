@@ -11,6 +11,7 @@ struct NetworkInspectorView: View {
     @State private var log = NetworkWireLog()
     @State private var diagnostics: Result<NetworkTimelineDiagnostics, any Error>?
     @State private var selection: Int?
+    @State private var refreshes = 0
 
     private static let kinds = [
         "advertise", "deadvertise", "discover", "resolve", "query", "retrieve",
@@ -45,7 +46,7 @@ struct NetworkInspectorView: View {
             events
         }
         .task(id: isOnline) { if isOnline { await log.record(from: transport) } }
-        .task(id: [timelineID.uuidString, "\(isOnline)"]) { await loadDiagnostics() }
+        .task(id: [timelineID.uuidString, "\(isOnline)", "\(refreshes)"]) { await loadDiagnostics() }
     }
 
     private var events: some View {
@@ -104,12 +105,16 @@ struct NetworkInspectorView: View {
             case nil:
                 Text(isOnline ? "Loading…" : "Not connected.").foregroundStyle(.secondary)
             }
-            Button("Refresh") { Task { await loadDiagnostics() } }.disabled(!isOnline)
+            Button("Refresh") { refreshes += 1 }.disabled(!isOnline)
         }
     }
 
     private func loadDiagnostics() async {
         guard isOnline else { diagnostics = nil; return }
-        do { diagnostics = .success(try await transport.timelineDiagnostics(timelineID)) } catch { diagnostics = .failure(error) }
+        let result: Result<NetworkTimelineDiagnostics, any Error>
+        do { result = .success(try await transport.timelineDiagnostics(timelineID)) } catch { result = .failure(error) }
+        // A newer load replaced this one.
+        guard !Task.isCancelled else { return }
+        diagnostics = result
     }
 }

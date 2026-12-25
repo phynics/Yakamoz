@@ -278,4 +278,36 @@ struct NetworkTimelineModelTests {
         #expect(model.turns[0].isStopping)
         #expect(model.errorMessage == nil)
     }
+
+    @Test func `a permission is answered once, and again only after a failure`() async throws {
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        transport.emit(.init(sequence: 1, permissions: [.init(id: "1", toolCallID: "t", title: "Run", status: .pending)]), for: "one")
+        try await eventually("the request") { model.turns[0].pendingPermissions.count == 1 }
+        let permission = model.turns[0].pendingPermissions[0]
+        transport.answerResult = .failure(.init(reasonCode: "callTimedOut"))
+        await model.answer(permission, in: "one", approved: true)
+        #expect(model.errorMessage != nil)
+        transport.answerResult = .success(())
+        await model.answer(permission, in: "one", approved: true)
+        #expect(model.errorMessage == nil)
+        // The Node did not update the request yet.
+        await model.answer(permission, in: "one", approved: false)
+        #expect(transport.calls.count { $0 == .answer("1", approved: true) } == 2)
+        #expect(!transport.calls.contains(.answer("1", approved: false)))
+    }
+
+    @Test func `the time of a Turn from another client counts from its first entry`() async throws {
+        let start = Date(timeIntervalSince1970: 1000)
+        let later = Date(timeIntervalSince1970: 2000)
+        transport.historyResults = [
+            .success(.init(
+                entries: [.init(clientTurnID: "b", content: .prompt("part two"), timestamp: later, turnIsRunning: true)],
+                startCursor: "s", hasMore: true
+            )),
+            .success(.init(entries: [.init(clientTurnID: "b", content: .prompt("part one, "), timestamp: start, turnIsRunning: true)])),
+        ]
+        await model.loadNewest()
+        #expect(model.turns.map(\.startedAt) == [start])
+    }
 }

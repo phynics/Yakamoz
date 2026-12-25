@@ -63,6 +63,8 @@ public final class NetworkTimelineModel {
     private var tasks: [String: Task<Void, Never>] = [:]
     private var lastRead: Task<Void, Never>?
     private var isDetached = false
+    /// The requests that the user answered. The Node updates them later.
+    private var answered: Set<String> = []
 
     public init(
         timelineID: UUID,
@@ -130,7 +132,9 @@ public final class NetworkTimelineModel {
         return NetworkTranscriptTurn(
             id: id, prompt: prompt, segments: segments, tools: state.tools,
             plans: state.plans, pendingPermissions: isEnded ? [] : state.pendingPermissions, phase: phase,
-            startedAt: turn.startedAt, isStopping: turn.isStopping && !isEnded
+            // The page that showed a Turn of another client first can start inside that Turn.
+            startedAt: turn.sentPrompt == nil ? past?.timestamp ?? turn.startedAt : turn.startedAt,
+            isStopping: turn.isStopping && !isEnded
         )
     }
 
@@ -272,9 +276,13 @@ public final class NetworkTimelineModel {
         guard let turn = turns.first(where: { $0.id == turnID }),
               turn.pendingPermissions.contains(where: { $0.id == permission.id })
         else { return }
+        let key = "\(turnID)/\(permission.id)"
+        guard answered.insert(key).inserted else { return }
+        actionError = nil
         do {
             try await transport.answerPermission(permission.id, approved: approved, in: address(turnID))
         } catch {
+            answered.remove(key)
             actionError = error.localizedDescription
         }
     }

@@ -26,6 +26,7 @@ final class ScriptedTurnTransport: NetworkTurnTransport, NetworkHistoryTransport
     var holdsHistory = false
     var replayPageSize = 100
     var cancelResult: Result<Bool, NetworkCallError> = .success(true)
+    var answerResult: Result<Void, NetworkCallError> = .success(())
 
     private var log: [String: [NetworkTurnUpdate]] = [:]
     private var observers: [String: AsyncThrowingStream<NetworkTurnUpdate, any Error>.Continuation] = [:]
@@ -79,6 +80,7 @@ final class ScriptedTurnTransport: NetworkTurnTransport, NetworkHistoryTransport
 
     func answerPermission(_ permissionID: String, approved: Bool, in address: NetworkTurnAddress) async throws {
         calls.append(.answer(permissionID, approved: approved))
+        try answerResult.get()
     }
 
     func history(timelineID: UUID, from anchor: NetworkHistoryAnchor) async throws -> NetworkHistoryPage {
