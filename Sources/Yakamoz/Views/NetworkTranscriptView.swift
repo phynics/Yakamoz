@@ -27,6 +27,10 @@ struct NetworkTranscriptView: View {
         }
         .defaultScrollAnchor(.bottom)
         .scrollPosition($position)
+        // At the bottom, follow the answer that grows and not the first visible Turn.
+        .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.visibleRect.maxY < 2 } action: { _, isAtBottom in
+            if isAtBottom { position.scrollTo(edge: .bottom) }
+        }
         .onChange(of: model.sendCount) { position.scrollTo(edge: .bottom) }
     }
 }
