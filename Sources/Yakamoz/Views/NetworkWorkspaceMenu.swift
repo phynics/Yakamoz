@@ -4,8 +4,8 @@ import YakamozNetwork
 /// Browse, attach, and detach discovered network Workspaces for the selected
 /// Timeline (issue #12).
 ///
-/// Attached workspaces come first, each with its own Detach; the rest follow with an
-/// Attach… action or — since macOS menus show no tooltips — the reason it can't be
+/// Attached workspaces come first, each with its own Detach, also when no Node offers them
+/// now; the rest follow with an Attach… action or — since macOS menus show no tooltips — the reason it can't be
 /// attached, inline. Attachment always goes through an explicit confirmation; workspaces
 /// whose advertisement is missing, malformed, ambiguous, unsupported, or currently
 /// unusable cannot be attached (`NetworkWorkspaceController.canAttach`).
@@ -16,51 +16,48 @@ struct NetworkWorkspaceMenu: View {
 
     @State private var pendingAttach: NetworkWorkspaceRef?
 
+    private var attachedIDs: [UUID] {
+        guard case let .timeline(timeline)? = session.object(for: timelineKey) else { return [] }
+        return timeline.attachedWorkspaceIDs
+    }
+
     private var workspaces: [NetworkWorkspaceRef] {
         session.catalog.sortedWorkspaces
-    }
-
-    private var attachedWorkspaceIDs: Set<UUID> {
-        guard case let .timeline(timeline)? = session.object(for: timelineKey) else { return [] }
-        return Set(timeline.attachedWorkspaceIDs)
-    }
-
-    private var attached: [NetworkWorkspaceRef] {
-        workspaces.filter { attachedWorkspaceIDs.contains($0.key.objectID) }
-    }
-
-    private var available: [NetworkWorkspaceRef] {
-        workspaces.filter { !attachedWorkspaceIDs.contains($0.key.objectID) }
     }
 
     /// Re-fetches statuses when the discovered set or the timeline's attachment list changes.
     private var refreshKey: String {
         let discovered = workspaces.map(\.key.objectID.uuidString).joined(separator: ",")
-        let attached = attachedWorkspaceIDs.map(\.uuidString).sorted().joined(separator: ",")
+        let attached = attachedIDs.map(\.uuidString).sorted().joined(separator: ",")
         return "\(discovered)|\(attached)"
     }
 
     var body: some View {
+        let content = NetworkWorkspaceMenuContent(catalog: session.catalog, attachedIDs: attachedIDs)
         Menu {
-            if workspaces.isEmpty {
+            if content.attached.isEmpty, content.available.isEmpty {
                 Text("No network workspaces advertised")
             }
-            if !attached.isEmpty {
+            if !content.attached.isEmpty {
                 Section("Attached") {
-                    ForEach(attached) { workspace in
+                    ForEach(content.attached) { workspace in
                         Menu(workspace.displayName) {
-                            Text(workspace.trustLevel.displayName)
+                            if let trustLevel = workspace.workspace?.trustLevel {
+                                Text(trustLevel.displayName)
+                            } else {
+                                Text("Not on the network now")
+                                Text("ID \(workspace.id.uuidString.lowercased())")
+                            }
                             Button("Detach", role: .destructive) {
-                                let workspaceID = workspace.key.objectID
-                                Task { await controller.detach(workspaceID: workspaceID, from: timelineKey.objectID) }
+                                Task { await controller.detach(workspaceID: workspace.id, from: timelineKey.objectID) }
                             }
                         }
                     }
                 }
             }
-            if !available.isEmpty {
+            if !content.available.isEmpty {
                 Section("Available") {
-                    ForEach(available) { workspace in
+                    ForEach(content.available) { workspace in
                         availableItem(workspace)
                     }
                 }
@@ -70,14 +67,14 @@ struct NetworkWorkspaceMenu: View {
                 ProgressView()
                     .controlSize(.small)
             } else {
-                Label(label, systemImage: "externaldrive.connected.to.line.below")
+                Label(content.label, systemImage: "externaldrive.connected.to.line.below")
                     .labelStyle(.titleAndIcon)
             }
         }
         .disabled(controller.isWorking)
-        .help(attached.isEmpty
+        .help(content.attached.isEmpty
             ? "Attach a network workspace to this timeline"
-            : "\(attached.count) network workspace\(attached.count == 1 ? "" : "s") attached")
+            : "\(content.attached.count) network workspace\(content.attached.count == 1 ? "" : "s") attached")
         .accessibilityLabel("Network Workspaces")
         .task(id: refreshKey) {
             await controller.refreshStatuses(workspaceIDs: workspaces.map(\.key.objectID))
@@ -108,17 +105,9 @@ struct NetworkWorkspaceMenu: View {
         .errorAlert("Couldn't Update Workspace", message: $controller.errorMessage)
     }
 
-    private var label: String {
-        switch attached.count {
-        case 0: "No Workspace"
-        case 1: attached[0].displayName
-        default: "\(attached.count) Workspaces"
-        }
-    }
-
     @ViewBuilder
     private func availableItem(_ workspace: NetworkWorkspaceRef) -> some View {
-        switch controller.menuAction(workspaceID: workspace.key.objectID, attachedIDs: attachedWorkspaceIDs) {
+        switch controller.menuAction(workspaceID: workspace.key.objectID, attachedIDs: Set(attachedIDs)) {
         case .attach:
             Button("Attach \(workspace.displayName)…") {
                 pendingAttach = workspace

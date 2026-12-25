@@ -1,0 +1,43 @@
+import Foundation
+import Testing
+@testable import YakamozNetwork
+
+/// Issue #68: what the Workspaces menu of a Timeline shows.
+@Suite("Network Workspace menu content")
+struct NetworkWorkspaceMenuContentTests {
+    private let present = TestEntities.workspace(key: TestEntities.key(UUID()), uri: "file:///work/app")
+    private let other = TestEntities.workspace(key: TestEntities.key(UUID()), uri: "file:///work/lib")
+
+    private func catalog(_ workspaces: NetworkWorkspaceRef...) -> NetworkCatalogState {
+        var catalog = NetworkCatalogState()
+        for workspace in workspaces { catalog.insert(.workspace(workspace)) }
+        return catalog
+    }
+
+    @Test func `an attached Workspace that left the network stays in the menu`() {
+        let missing = UUID()
+        let alone = NetworkWorkspaceMenuContent(catalog: catalog(), attachedIDs: [missing])
+        #expect(alone.attached.map(\.id) == [missing])
+        #expect(alone.label == "Unavailable Workspace")
+
+        let content = NetworkWorkspaceMenuContent(
+            catalog: catalog(present, other), attachedIDs: [missing, present.key.objectID]
+        )
+        #expect(content.attached.map(\.id) == [present.key.objectID, missing])
+        #expect(content.attached.map(\.displayName) == ["app", "Unavailable Workspace"])
+        #expect(content.available == [other])
+        #expect(content.label == "2 Workspaces")
+    }
+
+    @Test func `an attached Workspace that two providers offer is one entry`() {
+        let copy = TestEntities.workspace(
+            key: TestEntities.key(present.key.objectID, provider: "provider.two"), uri: present.uri
+        )
+        let content = NetworkWorkspaceMenuContent(
+            catalog: catalog(present, copy), attachedIDs: [present.key.objectID]
+        )
+        #expect(content.attached.map(\.id) == [present.key.objectID])
+        #expect(content.available.isEmpty)
+        #expect(content.label == "app")
+    }
+}
