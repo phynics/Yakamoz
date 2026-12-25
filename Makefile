@@ -24,11 +24,13 @@ VERIFY_LOG = $(CURDIR)/.build/verify-xcodebuild.log
 XCODEBUILD_FLAGS = -derivedDataPath '$(DERIVED_DATA_PATH)' -clonedSourcePackagesDirPath '$(SOURCE_PACKAGES_PATH)' -skipMacroValidation -skipPackagePluginValidation
 # Highest per-bundle test count reported in a log (0 when nothing ran). Both
 # XCTest ("Executed N tests") and Swift Testing ("Test run with N tests") lines
-# are considered; max keeps the two report styles from double-counting.
+# are considered; max keeps the two report styles from double-counting. Swift Testing
+# also counts the tests that it skipped, so they are subtracted.
 COUNT_TESTS = awk '\
 	/Executed [0-9]+ tests?/ { for (i = 1; i <= NF; i++) if ($$i == "Executed" && $$(i + 1) > max) max = $$(i + 1) } \
 	/Test run with [0-9]+ tests?/ { for (i = 1; i <= NF; i++) if ($$i == "with" && $$(i + 1) > max) max = $$(i + 1) } \
-	END { print max + 0 }'
+	/Test .* skipped\.$$/ { skipped++ } \
+	END { print (max > skipped ? max - skipped : 0) }'
 
 generate:
 	'$(XCODEGEN)' generate
@@ -47,7 +49,7 @@ test: generate
 	@executed=$$($(COUNT_TESTS) '$(TEST_LOG)'); \
 	echo "make test: executed $$executed tests"; \
 	if [ "$$executed" -eq 0 ]; then \
-		echo "error: zero tests executed; does TEST_FILTER='$(TEST_FILTER)' name a real suite in $(TEST_BUNDLE)?"; \
+		echo "error: zero tests executed; does TEST_FILTER='$(TEST_FILTER)' name a real suite in $(TEST_BUNDLE)? The live suites need 'make e2e'."; \
 		exit 1; \
 	fi
 
@@ -74,6 +76,7 @@ e2e: generate
 	@# The harness builds the Node from this checkout, so move it to the pinned revision first.
 	xcodebuild -project Yakamoz.xcodeproj -scheme YakamozNetwork $(XCODEBUILD_FLAGS) -resolvePackageDependencies
 	@./Scripts/node-harness.sh $(MAKE) test-network
+	@! grep -aE '(Suite|Test) .* skipped\.$$' '$(TEST_LOG)' || { echo "error: make e2e skipped live tests"; exit 1; }
 
 # The app never sees the user's own store and settings when it runs from these targets.
 APP = '$(DERIVED_DATA_PATH)/Build/Products/Debug/Yakamoz.app/Contents/MacOS/Yakamoz'
@@ -85,7 +88,8 @@ snapshots: build
 	@CFFIXED_USER_HOME='$(APP_HOME)' $(APP) --snapshots '$(CURDIR)/.build/snapshots'
 
 # The app with a private home folder and private settings. To start fresh, delete
-# .build/app-home and run `defaults delete me.atkn.Yakamoz.dev`.
+# .build/app-home and run `defaults delete me.atkn.Yakamoz.dev` and, for the broker password,
+# `defaults delete me.atkn.Yakamoz.dev.secrets`.
 # macOS keeps the open windows for each bundle identifier, so the app would restore those of the
 # user's own app, and open no window when that one had none.
 run: build
