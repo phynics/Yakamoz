@@ -1,4 +1,3 @@
-import MarkdownUI
 import SwiftUI
 import YakamozNetwork
 
@@ -74,7 +73,7 @@ private struct NetworkTurnView: View {
     private func segment(_ segment: NetworkTurnSegment) -> some View {
         switch segment {
         case let .text(text):
-            Markdown(text).textSelection(.enabled)
+            AnswerTextView(text: text, isRunning: turn.phase == .running)
         case let .thought(text):
             DisclosureGroup("Thinking") {
                 Text(text)

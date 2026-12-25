@@ -21,6 +21,7 @@ struct SnapshotScene {
             return await chat(running, model: model)
         },
         SnapshotScene(name: "chat-outcomes", size: CGSize(width: 720, height: 900)) { await chat(outcomes) },
+        SnapshotScene(name: "chat-images", size: CGSize(width: 720, height: 420)) { await chat(images) },
         SnapshotScene(name: "chat-empty") { await chat(FixtureNetworkTransport(objects: objects, page: .init(entries: []))) },
         SnapshotScene(name: "sidebar", size: CGSize(width: 280, height: 420)) {
             let session = await Self.session(running)
@@ -106,6 +107,25 @@ struct SnapshotScene {
             ("cancelled", NetworkTurnOutcome.cancelled), ("ended", .endedUnspecified), ("unknown", .insertionUnknown),
             ("unavailable", .unavailable), ("failed", .failed(reasonCode: nil, message: nil)),
         ].flatMap { id, outcome in [entry(id, .prompt("Turn: \(id)")), entry(id, .outcome(outcome))] })
+    )
+
+    /// The view must load none of these images.
+    private static let images = FixtureNetworkTransport(
+        objects: objects,
+        page: .init(entries: [
+            entry("1", .prompt("Show me the build status.")),
+            entry("1", .answer("""
+            ![Diagram of the build](https://example.invalid/diagram.png)
+
+            The status ![passing](https://example.invalid/status.png) is good. An image without a text: \
+            ![](https://example.invalid/plain.png)
+
+            [![Release badge](https://example.invalid/badge.png)](https://example.invalid/releases)
+
+            In code, `![alt](url)` stays as it is.
+            """)),
+            entry("1", .outcome(.completed)),
+        ])
     )
 
     private static func session(_ transport: FixtureNetworkTransport) async -> NetworkClientSession {
