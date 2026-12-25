@@ -49,9 +49,7 @@ struct NetworkSidebarSection: View {
                                 dialogs.rename(item.timeline)
                             }
                             .disabled(item.status == .offline)
-                            // Only this app forgets it. No Node operation deletes a Timeline.
-                            Button("Close") { close(item.id) }
-                                .disabled(session.openSessions[item.id] == nil)
+                            closeButton(.timeline(item.id))
                         }
                         .tag(NetworkSidebarSelection.timeline(item.id))
                 }
@@ -72,6 +70,7 @@ struct NetworkSidebarSection: View {
                     .help([runtime.provenance.displayName, status.explanation].compactMap(\.self).joined(separator: "\n"))
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("\(runtime.name), \(status.label)")
+                    .contextMenu { closeButton(.runtime(runtime.key)) }
                     .tag(NetworkSidebarSelection.runtime(runtime.key))
                 }
             }
@@ -84,6 +83,13 @@ struct NetworkSidebarSection: View {
                         workspace: workspace,
                         status: .of(workspace, isOffline: content.isOffline(workspace.key))
                     )
+                    .contextMenu {
+                        Button("Copy URI") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(workspace.uri, forType: .string)
+                        }
+                        closeButton(.workspace(workspace.key))
+                    }
                     .tag(NetworkSidebarSelection.workspace(workspace.key))
                 }
             }
@@ -116,10 +122,14 @@ struct NetworkSidebarSection: View {
         }
     }
 
-    private func close(_ key: NetworkObjectKey) {
-        if selection == .timeline(key) { selection = nil }
-        session.closeSession(key)
-        timelines.close(key.objectID)
+    /// Only this app forgets the object. No Node operation deletes a Timeline.
+    private func closeButton(_ item: NetworkSidebarSelection) -> some View {
+        Button("Close") {
+            if selection == item { selection = nil }
+            session.closeSession(item.key)
+            if case let .timeline(key) = item { timelines.close(key.objectID) }
+        }
+        .disabled(session.openSessions[item.key] == nil)
     }
 
     private func statusRow(_ text: String, systemImage: String) -> some View {
@@ -193,12 +203,6 @@ private struct NetworkWorkspaceRow: View {
         }
         .padding(.vertical, 2)
         .help([workspace.uri, status.explanation].compactMap(\.self).joined(separator: "\n"))
-        .contextMenu {
-            Button("Copy URI") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(workspace.uri, forType: .string)
-            }
-        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(workspace.displayName), \(workspace.trustLevel.displayName), \(status.label)")
     }

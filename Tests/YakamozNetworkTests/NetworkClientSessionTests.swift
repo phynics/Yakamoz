@@ -526,4 +526,48 @@ struct NetworkClientSessionTests {
         #expect(await transport.lastConfiguration?.host == "10.0.0.2")
         #expect(!session.needsReconnect)
     }
+
+    // MARK: - Another network
+
+    /// Opens a Runtime, edits the settings, and connects again.
+    private func openObjects(after edit: (inout NetworkBrokerConfiguration) -> Void) async -> Int {
+        let session = makeSession(transport: FakeGnosticTransport())
+        await session.start()
+        let key = TestEntities.key(UUID())
+        await session.ingest(.discovered(.runtime(TestEntities.runtime(key: key, name: "Ada"))))
+        session.openSession(key)
+        var configuration = makeConfiguration()
+        edit(&configuration)
+        await session.update(configuration: configuration)
+        #expect(session.openSessions.count == 1)
+        await session.reconnect()
+        // What a view does when the connection state changes.
+        session.openSession(key)
+        return session.openSessions.count
+    }
+
+    @Test func `another broker or namespace drops the open objects of the old network`() async {
+        #expect(await openObjects { $0.host = "10.0.0.2" } == 0)
+        #expect(await openObjects { $0.port = 1884 } == 0)
+        #expect(await openObjects { $0.namespace = "team" } == 0)
+    }
+
+    @Test func `the same network keeps the open objects`() async {
+        #expect(await openObjects { _ in } == 1)
+        #expect(await openObjects { $0.username = "operator" } == 1)
+    }
+
+    @Test func `the open objects survive a broker that was typed and taken back while off`() async {
+        let session = makeSession(transport: FakeGnosticTransport())
+        await session.start()
+        let key = TestEntities.key(UUID())
+        await session.ingest(.discovered(.runtime(TestEntities.runtime(key: key, name: "Ada"))))
+        session.openSession(key)
+        var off = makeConfiguration(enabled: false)
+        off.host = "10"
+        await session.update(configuration: off)
+        await session.update(configuration: makeConfiguration())
+        #expect(session.state == .online)
+        #expect(session.openSessions.count == 1)
+    }
 }

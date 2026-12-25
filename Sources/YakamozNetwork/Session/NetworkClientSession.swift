@@ -29,6 +29,9 @@ public final class NetworkClientSession {
     /// ``reconnect()`` applies it.
     public var needsReconnect: Bool { edited != configuration }
 
+    /// The configuration of the last connection attempt.
+    private var attempted: NetworkBrokerConfiguration?
+
     private let transport: any GnosticClientTransport
     private let backoff: BackoffSchedule
     private let retryLimit: Int
@@ -245,6 +248,13 @@ public final class NetworkClientSession {
     ///     restarted broker must not end in ``NetworkConnectionState/failed(_:)``.
     private func connectLoop(startAttempt: Int, generation: Int, retriesForever: Bool = false) async {
         guard generation == self.generation else { return }
+        if let attempted, !attempted.isSameNetwork(as: configuration) {
+            // No Node of this network can bring them back. The catalog too, because a view can
+            // open an object again before the reset of the transport arrives.
+            openSessions = [:]
+            catalog.apply(.catalogReset)
+        }
+        attempted = configuration
         var attempt = startAttempt
         while configuration.isEnabled {
             guard generation == self.generation else { return }
