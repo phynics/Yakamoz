@@ -87,7 +87,7 @@ directory. The loop is **issue → implement → review → issue → …**.
 - **Plan** — put the spec (context, acceptance criteria, verification) in the issue before
   implementing.
 - **Implement** — one issue at a time, scoped to the issue; TDD red → green → refactor.
-- **Verify** — `make verify` for changes touching `Sources/`, `Tests/`, or `project.yml`;
+- **Verify** — `make verify` for changes touching `Sources/`, `Tests/`, or `project.yml`,
   before the merge, because CI is turned off. Docs-only changes need `make check`.
 - **Review** — fresh context, correctness first; findings become issues unless fixed in the
   same change.
