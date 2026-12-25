@@ -25,6 +25,7 @@ public extension NetworkTranscriptTurn {
     var activity: String? {
         guard phase == .running else { return nil }
         if isStopping { return "Stopping…" }
+        if isStopPending { return "Waiting to stop…" }
         return pendingPermissions.isEmpty ? "Working…" : nil
     }
 

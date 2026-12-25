@@ -434,6 +434,114 @@ struct NetworkTimelineModelTests {
         #expect(model.errorMessage != nil)
     }
 
+    // MARK: - Stop before the Node admitted the Turn
+
+    private func model(silence: Duration = .seconds(60), retryDelay: Duration) -> NetworkTimelineModel {
+        NetworkTimelineModel(
+            timelineID: UUID(), transport: transport,
+            policy: .init(silence: silence, maximumAttempts: 5, retryDelay: retryDelay), makeTurnID: { "one" }
+        )
+    }
+
+    private func isRefused(_ turn: NetworkTranscriptTurn?) -> Bool {
+        if case .refused = turn?.phase { true } else { false }
+    }
+
+    @Test func `a stop that came too early takes effect when the Node admits the Turn`() async throws {
+        transport.cancelResult = .success(false)
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        await model.cancel("one")
+        #expect(model.errorMessage?.contains("already ended") == false)
+        #expect(model.turns[0].activity == "Waiting to stop…")
+        transport.cancelResult = .success(true)
+        try await eventually("the accepted stop") { model.turns[0].isStopping }
+        #expect(model.errorMessage == nil)
+        let count = transport.calls.count { $0 == .cancel("one") }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(transport.calls.count { $0 == .cancel("one") } == count)
+        transport.emit(.init(sequence: 1, outcome: .cancelled), for: "one")
+        try await eventually("the end") { model.turns[0].phase == .ended(.cancelled) }
+    }
+
+    @Test func `a stopped message that the Node never got is not sent again`() async throws {
+        let model = model(silence: .milliseconds(200), retryDelay: .milliseconds(20))
+        transport.cancelResult = .success(false)
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        await model.cancel("one")
+        try await eventually("the end of the wait") { !model.isBusy }
+        #expect(transport.runCount("one") == 1)
+        #expect(isRefused(model.turns[0]))
+        #expect(model.turns[0].notice?.action == .tryAgain)
+        #expect(model.errorMessage == nil)
+        // The user wants it after all, so the old stop must not stop it.
+        let cancels = transport.calls.count { $0 == .cancel("one") }
+        model.retry("one")
+        try await eventually("the second run") { transport.runCount("one") >= 2 }
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(transport.calls.count { $0 == .cancel("one") } == cancels)
+        #expect(model.turns[0].activity == "Working…")
+        model.detach()
+    }
+
+    @Test func `a message that was stopped before it was sent is never sent`() async throws {
+        let model = model(retryDelay: .milliseconds(200))
+        transport.cancelResult = .failure(.init(reasonCode: "notConnected"))
+        transport.observeFailures = [NetworkCallError(reasonCode: "notConnected")]
+        model.send("hi")
+        try await transport.wait(for: .observe("one"))
+        await model.cancel("one")
+        try await eventually("the end or the run") { !model.isBusy || transport.runCount("one") > 0 }
+        #expect(transport.runCount("one") == 0)
+        #expect(isRefused(model.turns[0]))
+        model.detach()
+    }
+
+    @Test func `a lost start is not repeated after a stop, but its Turn is still found and stopped`() async throws {
+        let model = model(retryDelay: .milliseconds(100))
+        transport.cancelResult = .success(false)
+        transport.runFailures = [NetworkCallError(reasonCode: "callTimedOut")]
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        await model.cancel("one")
+        try await eventually("the second attach") { transport.calls.count { $0 == .observe("one") } == 2 }
+        transport.cancelResult = .success(true)
+        try await eventually("the accepted stop") { model.turns[0].isStopping }
+        #expect(transport.runCount("one") == 1)
+        transport.emit(.init(sequence: 1, outcome: .cancelled), for: "one")
+        try await eventually("the end") { model.turns[0].phase == .ended(.cancelled) }
+    }
+
+    @Test func `a stopped Turn that history shows as running later is stopped then`() async throws {
+        let model = model(silence: .milliseconds(100), retryDelay: .milliseconds(20))
+        transport.cancelResult = .success(false)
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        await model.cancel("one")
+        try await eventually("the end of the wait") { !model.isBusy }
+        transport.cancelResult = .success(true)
+        transport.historyResults = [.success(.init(entries: [entry("one", .prompt("hi"), running: true)], endCursor: "e"))]
+        await model.refresh()
+        try await eventually("the accepted stop") { model.turns[0].isStopping }
+        #expect(transport.runCount("one") == 1)
+        model.detach()
+    }
+
+    @Test func `says that the Turn already ended only when it did`() async throws {
+        transport.cancelResult = .success(false)
+        transport.holdsCancel = true
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        let stop = Task { await model.cancel("one") }
+        try await transport.wait(for: .cancel("one"))
+        transport.emit(.init(sequence: 1, outcome: .completed), for: "one")
+        try await eventually("the end") { !model.isBusy }
+        transport.holdsCancel = false
+        await stop.value
+        #expect(model.errorMessage == "The Turn had already ended.")
+    }
+
     // MARK: - Incomplete history
 
     @Test func `a Turn whose end did not load is not running and can be loaded`() async throws {
@@ -463,10 +571,6 @@ struct NetworkTimelineModelTests {
     }
 
     // MARK: - Order of refused Turns
-
-    private func isRefused(_ turn: NetworkTranscriptTurn?) -> Bool {
-        if case .refused = turn?.phase { true } else { false }
-    }
 
     /// - Parameter skew: How far the clock of the Node is ahead.
     @Test(arguments: [0, 3600, -3600])
