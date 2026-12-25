@@ -23,6 +23,28 @@ struct NetworkWorkspaceControllerTests {
         #expect(controller.refusalReason(workspaceID: workspaceID) == nil)
     }
 
+    // Issue #68, app-workspace-menu-stale-status.
+    @Test("The late answer of a cancelled refresh does not replace a newer one")
+    func cancelledRefreshChangesNothing() async {
+        let transport = FakeGnosticTransport()
+        let workspaceID = UUID()
+        await transport.setAttachment(.available(providerID: "provider.one", uri: "file:///w"), for: workspaceID)
+        await transport.setEffectiveStatus(.available, for: workspaceID)
+        let controller = NetworkWorkspaceController(transport: transport)
+        await transport.gateNextStatus()
+        let old = Task { await controller.refreshStatuses(workspaceIDs: [workspaceID]) }
+        while await !transport.isStatusWaiting { await Task.yield() }
+
+        old.cancel()
+        await transport.setEffectiveStatus(.unavailable, for: workspaceID)
+        await controller.refreshStatuses(workspaceIDs: [workspaceID])
+        await transport.releaseStatus()
+        await old.value
+
+        #expect(controller.effectiveStatuses[workspaceID] == .unavailable)
+        #expect(!controller.canAttach(workspaceID: workspaceID))
+    }
+
     @Test("Only a uniquely advertised workspace is attachable")
     func ambiguousAndMalformedAreNotAttachable() async {
         let transport = FakeGnosticTransport()

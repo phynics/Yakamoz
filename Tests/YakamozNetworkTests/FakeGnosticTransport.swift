@@ -123,7 +123,22 @@ actor FakeGnosticTransport: GnosticClientTransport {
     }
 
     func workspaceEffectiveStatus(workspaceID: UUID) async throws -> GnosticWorkspaceEffective {
-        effectiveStatuses[workspaceID] ?? .unavailable
+        let answer = effectiveStatuses[workspaceID] ?? .unavailable
+        if shouldGateStatus {
+            shouldGateStatus = false
+            await withCheckedContinuation { statusGate = $0 }
+        }
+        return answer
+    }
+
+    private var shouldGateStatus = false
+    private var statusGate: CheckedContinuation<Void, Never>?
+    var isStatusWaiting: Bool { statusGate != nil }
+    /// The next status call waits with the answer of now, also when its task is cancelled.
+    func gateNextStatus() { shouldGateStatus = true }
+    func releaseStatus() {
+        statusGate?.resume()
+        statusGate = nil
     }
 
     func attachWorkspace(workspaceID: UUID, to timelineID: UUID, approved: Bool) async throws {

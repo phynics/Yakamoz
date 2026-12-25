@@ -38,10 +38,15 @@ public final class NetworkWorkspaceController {
     /// value; the catalog's own presence/absence is the authority on deadvertisement.
     public func refreshStatuses(workspaceIDs: [UUID]) async {
         for workspaceID in workspaceIDs {
-            if let attachment = try? await transport.workspaceAttachment(workspaceID: workspaceID) {
+            let attachment = try? await transport.workspaceAttachment(workspaceID: workspaceID)
+            // A newer refresh replaced this one, and its answers are the ones to keep.
+            guard !Task.isCancelled else { return }
+            if let attachment {
                 attachments[workspaceID] = attachment
             }
-            if let effective = try? await transport.workspaceEffectiveStatus(workspaceID: workspaceID) {
+            let effective = try? await transport.workspaceEffectiveStatus(workspaceID: workspaceID)
+            guard !Task.isCancelled else { return }
+            if let effective {
                 effectiveStatuses[workspaceID] = effective
             }
         }
