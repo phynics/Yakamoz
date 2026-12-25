@@ -58,14 +58,7 @@ struct YakamozApp: App {
         )
 
         // Invalid settings give a session that is off. The settings pane shows what is wrong.
-        let configuration = (try? settings.brokerConfiguration(secrets: secrets))
-            ?? NetworkBrokerConfiguration(
-                host: NetworkSettingsDefaults.host,
-                port: NetworkSettingsDefaults.port,
-                namespace: NetworkSettingsDefaults.namespace,
-                identity: NetworkSettingsDefaults.identity,
-                isEnabled: false
-            )
+        let configuration = settings.configuration(secrets: secrets)
         transport = LiveGnosticClientTransport()
         session = NetworkClientSession(configuration: configuration, transport: transport)
         timelines = NetworkTimelineStore(transport: transport)

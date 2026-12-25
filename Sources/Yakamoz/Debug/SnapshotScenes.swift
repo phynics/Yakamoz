@@ -49,6 +49,14 @@ struct SnapshotScene {
             let runtimes = objects.compactMap { if case let .runtime(runtime) = $0 { runtime } else { nil } }
             return AnyView(NewTimelineSheet(form: form, runtimes: runtimes, onCreate: { _ in }))
         },
+        SnapshotScene(name: "new-timeline-unconfirmed", size: CGSize(width: 420, height: 400)) {
+            let form = NewTimelineForm(actions: running)
+            form.title = "Fix the build"
+            await form.selectRuntime(runtimeID)
+            _ = await form.create()
+            let runtimes = objects.compactMap { if case let .runtime(runtime) = $0 { runtime } else { nil } }
+            return AnyView(NewTimelineSheet(form: form, runtimes: runtimes, onCreate: { _ in }))
+        },
         SnapshotScene(name: "inspector", size: CGSize(width: 360, height: 640)) {
             AnyView(NetworkInspectorView(timelineID: timelineKey.objectID, isOnline: true, transport: running))
         },

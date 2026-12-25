@@ -128,6 +128,11 @@ public final class NetworkClientSession {
         }
     }
 
+    /// Applies the settings as they are now. See ``NetworkSettings/configuration(replacing:secrets:)``.
+    public func update(from settings: NetworkSettings, secrets: any SecretStoring) async {
+        await update(configuration: settings.configuration(replacing: configuration, secrets: secrets))
+    }
+
     /// Drops the current connection and connects again with the configuration in
     /// effect, applying held field edits and retrying after a `.failed` state.
     public func reconnect() async {

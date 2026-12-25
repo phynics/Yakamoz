@@ -14,6 +14,9 @@ public final class NewTimelineForm {
     public private(set) var allowedFolders: [String] = []
     public private(set) var isCreating = false
     public private(set) var errorMessage: String?
+    /// Set after a Create with an unknown outcome. It stays, because a later refusal says
+    /// nothing about the first try.
+    public private(set) var duplicateWarning: String?
 
     private let actions: any NetworkTimelineActions
 
@@ -41,16 +44,32 @@ public final class NewTimelineForm {
         guard canCreate, let runtimeID else { return nil }
         isCreating = true
         defer { isCreating = false }
+        // The user can edit the field while the call runs.
+        let title = trimmedTitle
         let folder = folder.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             let id = try await actions.createTimeline(
-                title: trimmedTitle, runtimeInstanceID: runtimeID, projectPath: folder.isEmpty ? nil : folder
+                title: title, runtimeInstanceID: runtimeID, projectPath: folder.isEmpty ? nil : folder
             )
             errorMessage = nil
             return id
         } catch {
             errorMessage = error.localizedDescription
+            if Self.mayHaveCreated(error) {
+                duplicateWarning = "The Timeline “\(title)” may exist. Cancel and look for it in the sidebar before you create it again."
+            }
             return nil
+        }
+    }
+
+    private static func mayHaveCreated(_ error: any Error) -> Bool {
+        guard let error = error as? NetworkCallError else { return true }
+        return switch error.reasonCode {
+        // Without a connection, the call was never sent.
+        case "notConnected": false
+        // The Node answered, but this client cannot use the answer.
+        case "invalidResponse", "providerMismatch": true
+        default: error.leavesOutcomeUnknown
         }
     }
 }

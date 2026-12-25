@@ -64,7 +64,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
             turnClient = try session.turnClient(timeout: .seconds(5))
             workspaceClient = try session.workspaceClient(timeout: .seconds(5))
         } catch {
-            throw GnosticTransportError.connectionFailed(String(describing: error))
+            throw Self.connectionError(error, configuration)
         }
         guard attempt == self.attempt else {
             await session.stop()
@@ -133,7 +133,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
         do {
             try await session.discover()
         } catch {
-            throw GnosticTransportError.connectionFailed(String(describing: error))
+            throw GnosticTransportError.connectionFailed(Self.message(for: error))
         }
     }
 
@@ -196,6 +196,27 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
 
     private static func message(for error: Error) -> String {
         (error as? any LocalizedError)?.errorDescription ?? error.localizedDescription
+    }
+
+    /// Gnostic reports a refused login as `brokerUnreachable`, so the text names both causes.
+    static func connectionError(_ error: any Error, _ configuration: NetworkBrokerConfiguration) -> GnosticTransportError {
+        var text: String
+        switch error {
+        case GnosticConsumerSessionError.invalidCredentials:
+            return .connectionFailed(message(for: error))
+        case GnosticConsumerSessionError.brokerUnreachable:
+            text = "The broker did not answer in time. Check the host and the port."
+        case let GnosticConsumerSessionError.connectionFailed(detail):
+            // The detail is the Swift description of an error, so it goes only to the log.
+            Log.network.error("network connection failed: \(detail)")
+            text = "The connection did not start."
+        default:
+            text = message(for: error)
+        }
+        if configuration.username != nil || configuration.password != nil {
+            text += " The broker may have refused the login. Check the username and the password."
+        }
+        return .connectionFailed(text)
     }
 
     /// Maps Gnostic's attachment status into the module-local refusal vocabulary.

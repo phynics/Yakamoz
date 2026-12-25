@@ -35,13 +35,16 @@ struct NewTimelineSheet: View {
             if let message = form.errorMessage {
                 Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
             }
+            if let warning = form.duplicateWarning {
+                Label(warning, systemImage: "doc.on.doc").foregroundStyle(.orange)
+            }
         }
         .formStyle(.grouped)
         .frame(width: 420)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Create") {
+                Button(form.duplicateWarning == nil ? "Create" : "Create Again") {
                     Task {
                         guard let id = await form.create() else { return }
                         onCreate(id)

@@ -120,4 +120,69 @@ struct NetworkSettingsTests {
         #expect(configuration.username == nil)
         #expect(configuration.password == nil)
     }
+
+    // MARK: - The configuration that applies now
+
+    private func onlineSession(
+        _ settings: NetworkSettings, _ secrets: FakeSecretStore, _ transport: FakeGnosticTransport
+    ) async -> NetworkClientSession {
+        settings.isEnabled = true
+        let session = NetworkClientSession(configuration: settings.configuration(secrets: secrets), transport: transport)
+        await session.start()
+        #expect(session.state == .online)
+        return session
+    }
+
+    @Test func `turning the network off disconnects although a setting is invalid`() async {
+        let settings = NetworkSettings(defaults: TestDefaults.make())
+        let secrets = FakeSecretStore()
+        let transport = FakeGnosticTransport()
+        let session = await onlineSession(settings, secrets, transport)
+
+        settings.host = ""
+        settings.isEnabled = false
+        await session.update(from: settings, secrets: secrets)
+
+        #expect(session.state == .disabled)
+        #expect(await transport.disconnectCount == 1)
+
+        settings.isEnabled = true
+        await session.update(from: settings, secrets: secrets)
+        #expect(session.state == .disabled)
+        #expect(await transport.connectCount == 1)
+    }
+
+    @Test func `an invalid edit keeps the connection and its settings`() async {
+        let settings = NetworkSettings(defaults: TestDefaults.make())
+        let secrets = FakeSecretStore()
+        let transport = FakeGnosticTransport()
+        let session = await onlineSession(settings, secrets, transport)
+
+        settings.host = ""
+        await session.update(from: settings, secrets: secrets)
+
+        #expect(session.state == .online)
+        #expect(!session.needsReconnect)
+        #expect(session.configuration.host == "127.0.0.1")
+        #expect(await transport.disconnectCount == 0)
+    }
+
+    @Test(arguments: [NetworkSettingsIssue.emptyHost, .invalidPort(0), .passwordWithoutUsername])
+    func `invalid settings never connect at launch`(issue: NetworkSettingsIssue) async throws {
+        let settings = NetworkSettings(defaults: TestDefaults.make())
+        let secrets = FakeSecretStore()
+        let transport = FakeGnosticTransport()
+        settings.isEnabled = true
+        switch issue {
+        case .emptyHost: settings.host = " "
+        case .invalidPort: settings.port = 0
+        default: try settings.applyPassword("pw", secrets: secrets)
+        }
+
+        let session = NetworkClientSession(configuration: settings.configuration(secrets: secrets), transport: transport)
+        await session.start()
+
+        #expect(session.state == .disabled)
+        #expect(await transport.connectCount == 0)
+    }
 }
