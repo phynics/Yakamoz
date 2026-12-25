@@ -39,6 +39,8 @@ public final class NetworkTimelineModel {
         /// Node refuses the same Turn ID with a different message.
         let sentPrompt: String?
         let startedAt: Date
+        /// The last Turn in the transcript when this one started.
+        let previousID: String?
         var isStopping = false
         var state = NetworkTurnState()
         var end: NetworkTurnRunEnd?
@@ -86,13 +88,29 @@ public final class NetworkTimelineModel {
 
     // MARK: - Transcript
 
-    /// History first, then the followed Turns history does not have yet.
+    /// History first, then the followed Turns history does not have yet. A Turn that the Node
+    /// refused never gets into history, so it goes to the place where it was sent.
     public var turns: [NetworkTranscriptTurn] {
         let past = history.turns
         let known = Set(past.map(\.id))
         let isNew: (String) -> Bool = { [recorded, tasks] in !recorded.contains($0) || tasks[$0] != nil }
-        return past.map(merge) + followedOrder.filter { !known.contains($0) && isNew($0) }.compactMap { id in
-            followed[id].map { row(id: id, prompt: $0.prompt, turn: $0) }
+        var rows = past.map(merge)
+        for id in followedOrder where !known.contains(id) && isNew(id) {
+            guard let turn = followed[id] else { continue }
+            rows.insert(row(id: id, prompt: turn.prompt, turn: turn), at: position(of: turn, in: rows))
+        }
+        return rows
+    }
+
+    private func position(of turn: FollowedTurn, in rows: [NetworkTranscriptTurn]) -> Int {
+        switch turn.end {
+        case .refused, .observationLost:
+            // The clock of the Node can differ from ours, so the time decides only between the
+            // Turns that came after `previousID`.
+            let start = rows.firstIndex { $0.id == turn.previousID }.map { $0 + 1 } ?? 0
+            return rows[start...].firstIndex { $0.startedAt > turn.startedAt } ?? rows.endIndex
+        case .finished, .detached, nil:
+            return rows.endIndex
         }
     }
 
@@ -276,7 +294,11 @@ public final class NetworkTimelineModel {
     public func retry(_ turnID: String) {
         guard tasks[turnID] == nil, let turn = followed[turnID] else { return }
         switch turn.end {
-        case .refused: start(turnID, prompt: turn.prompt, shownPrompt: turn.prompt)
+        case .refused:
+            // The Node knows nothing of it, so it starts as a new Turn at the end.
+            followed[turnID] = nil
+            followedOrder.removeAll { $0 == turnID }
+            start(turnID, prompt: turn.prompt, shownPrompt: turn.prompt)
         // The Node may never have received it, so send our own message again.
         case .observationLost: start(turnID, prompt: turn.sentPrompt, shownPrompt: turn.prompt)
         case .finished, .detached, nil: break
@@ -339,7 +361,9 @@ public final class NetworkTimelineModel {
 
     private func start(_ turnID: String, prompt: String?, shownPrompt: String, startedAt: Date = .now) {
         if followed[turnID] == nil {
-            followed[turnID] = FollowedTurn(prompt: shownPrompt, sentPrompt: prompt, startedAt: startedAt)
+            followed[turnID] = FollowedTurn(
+                prompt: shownPrompt, sentPrompt: prompt, startedAt: startedAt, previousID: turns.last?.id
+            )
             followedOrder.append(turnID)
         }
         let mayHaveStarted = if case .observationLost = followed[turnID]?.end { true } else { false }

@@ -462,6 +462,34 @@ struct NetworkTimelineModelTests {
         #expect(model.errorMessage == nil)
     }
 
+    // MARK: - Order of refused Turns
+
+    private func isRefused(_ turn: NetworkTranscriptTurn?) -> Bool {
+        if case .refused = turn?.phase { true } else { false }
+    }
+
+    /// - Parameter skew: How far the clock of the Node is ahead.
+    @Test(arguments: [0, 3600, -3600])
+    func `a refused Turn stays before the Turns that were sent later`(skew: TimeInterval) async throws {
+        func past(_ id: String) -> [NetworkHistoryEntry] {
+            whole(id).map { .init(clientTurnID: id, content: $0.content, timestamp: .now + skew) }
+        }
+        transport.historyResults = [.success(.init(entries: past("first"), endCursor: "e"))]
+        await model.loadNewest()
+        let other = past("other")
+        transport.runFailures = [NetworkCallError(reasonCode: "timelineBusy", isRetryable: true)]
+        model.send("A")
+        try await eventually("the refusal") { isRefused(model.turns.last) }
+        #expect(model.turns.map(\.id) == ["first", "one"])
+        try await finishTurn("two", prompt: "B", page: .init(entries: other + past("two"), endCursor: "e1"))
+        // Only a clock that is ahead puts the Turn of the other client after the refused one.
+        #expect(model.turns.map(\.id) == (skew > 0 ? ["first", "one", "other", "two"] : ["first", "other", "one", "two"]))
+
+        // A Turn that is sent again is the newest one.
+        model.retry("one")
+        #expect(model.turns.last?.id == "one")
+    }
+
     // MARK: - Draft
 
     @Test func `each Timeline keeps its own draft`() {
