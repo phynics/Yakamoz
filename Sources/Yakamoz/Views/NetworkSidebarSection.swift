@@ -10,7 +10,6 @@ struct NetworkSidebarSection: View {
     let timelines: NetworkTimelineStore
     /// The list that contains this section shows them with ``NetworkTimelineDialogsView``.
     let dialogs: NetworkTimelineDialogs
-    @Binding var selection: NetworkSidebarSelection?
 
     private var content: NetworkSidebarContent {
         NetworkSidebarContent(catalog: session.catalog, openSessions: session.openSessions)
@@ -125,7 +124,6 @@ struct NetworkSidebarSection: View {
     /// Only this app forgets the object. No Node operation deletes a Timeline.
     private func closeButton(_ item: NetworkSidebarSelection) -> some View {
         Button("Close") {
-            if selection == item { selection = nil }
             session.closeSession(item.key)
             if case let .timeline(key) = item { timelines.close(key.objectID) }
         }

@@ -570,4 +570,35 @@ struct NetworkClientSessionTests {
         #expect(session.state == .online)
         #expect(session.openSessions.count == 1)
     }
+
+    // MARK: - Close with more than one window
+
+    @Test func `Close reaches every window that shows the Timeline`() async {
+        let session = makeSession(transport: FakeGnosticTransport())
+        await session.start()
+        let id = UUID()
+        let (old, new) = (TestEntities.key(id, provider: "before"), TestEntities.key(id, provider: "after"))
+        await session.ingest(.discovered(.timeline(TestEntities.timeline(key: old, title: "Chat"))))
+        session.openSession(old)
+        // A restarted Node is not a Close.
+        await session.ingest(.providerEvicted(providerID: "before"))
+        await session.ingest(.discovered(.timeline(TestEntities.timeline(key: new, title: "Chat"))))
+        #expect(session.closedKeys.isEmpty)
+
+        session.closeSession(new)
+
+        #expect(NetworkSidebarSelection.timeline(new).isClosed(by: session.closedKeys))
+        #expect(!NetworkSidebarSelection.timeline(TestEntities.key(UUID())).isClosed(by: session.closedKeys))
+    }
+
+    @Test func `a window leaves a Timeline under each provider, but only the closed Runtime`() {
+        let id = UUID()
+        let closed = [TestEntities.key(id, provider: "a")]
+        let other = TestEntities.key(id, provider: "b")
+        // The windows share one model for each Timeline ID.
+        #expect(NetworkSidebarSelection.timeline(other).isClosed(by: closed))
+        #expect(!NetworkSidebarSelection.runtime(other).isClosed(by: closed))
+        #expect(!NetworkSidebarSelection.workspace(other).isClosed(by: closed))
+        #expect(NetworkSidebarSelection.runtime(closed[0]).isClosed(by: closed))
+    }
 }

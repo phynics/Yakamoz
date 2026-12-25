@@ -13,9 +13,7 @@ struct NetworkRootView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
-                NetworkSidebarSection(
-                    session: session, timelines: timelines, dialogs: dialogs, selection: $selection
-                )
+                NetworkSidebarSection(session: session, timelines: timelines, dialogs: dialogs)
             }
             .background {
                 NetworkTimelineDialogsView(
@@ -30,6 +28,10 @@ struct NetworkRootView: View {
             } else {
                 NetworkWelcomeView(session: session)
             }
+        }
+        // Close detaches the model that the windows share, so each of them must leave it.
+        .onChange(of: session.closedKeys) { old, new in
+            if selection?.isClosed(by: new.dropFirst(old.count)) == true { selection = nil }
         }
     }
 }

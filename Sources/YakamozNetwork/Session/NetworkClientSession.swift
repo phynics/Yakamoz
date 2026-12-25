@@ -20,6 +20,9 @@ public final class NetworkClientSession {
     /// Objects the user has opened, retained as last-known snapshots so a
     /// deadvertised entry can still render as offline/reconnectable until closed.
     public private(set) var openSessions: [NetworkObjectKey: DiscoveredNetworkObject]
+    /// Every object that ``closeSession(_:)`` released, oldest first. Each window reads what is
+    /// new here and leaves such an object.
+    public private(set) var closedKeys: [NetworkObjectKey] = []
     /// The broker configuration currently in effect. Every retry uses it.
     public private(set) var configuration: NetworkBrokerConfiguration
     /// The configuration of the settings pane. It is held here while the client is enabled,
@@ -213,6 +216,7 @@ public final class NetworkClientSession {
     /// Releases an open session; a deadvertised object then leaves the browser.
     public func closeSession(_ key: NetworkObjectKey) {
         openSessions[key] = nil
+        closedKeys.append(key)
     }
 
     // MARK: - Event ingestion
