@@ -74,6 +74,16 @@ struct SnapshotScene {
         SnapshotScene(name: "workspace-tools-unlisted", size: CGSize(width: 640, height: 480)) {
             await workspace(toolNames: [])
         },
+        SnapshotScene(name: "new-timeline-loading-folders", size: CGSize(width: 420, height: 320)) {
+            let transport = FixtureNetworkTransport(objects: objects, page: .init(entries: []))
+            transport.projectRoots = nil
+            return await newTimeline(transport)
+        },
+        SnapshotScene(name: "new-timeline-folders-failed", size: CGSize(width: 420, height: 400)) {
+            let transport = FixtureNetworkTransport(objects: objects, page: .init(entries: []))
+            transport.projectRoots = .failure(NetworkCallError(reasonCode: "callTimedOut", isRetryable: true))
+            return await newTimeline(transport)
+        },
         SnapshotScene(name: "inspector", size: CGSize(width: 360, height: 640)) {
             AnyView(NetworkInspectorView(timelineID: timelineKey.objectID, isOnline: true, transport: running))
         },
@@ -158,7 +168,12 @@ struct SnapshotScene {
     ) async -> AnyView {
         let form = NewTimelineForm(actions: transport)
         form.title = "Fix the build"
-        await form.selectRuntime(runtimeID)
+        let select = Task { await form.selectRuntime(runtimeID) }
+        if transport.projectRoots == nil {
+            while form.folders != .loading { await Task.yield() }
+        } else {
+            await select.value
+        }
         await act(form)
         let runtimes = objects.compactMap { if case let .runtime(runtime) = $0 { runtime } else { nil } }
         return AnyView(NewTimelineSheet(form: form, runtimes: runtimes, onCreate: { _ in }))

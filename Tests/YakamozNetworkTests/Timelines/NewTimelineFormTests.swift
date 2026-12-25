@@ -109,6 +109,84 @@ struct NewTimelineFormTests {
         #expect(form.duplicateWarning == nil)
     }
 
+    // MARK: - Issue #68, gap-3
+
+    @Test func `no Create while the folders load`() async throws {
+        actions.folders = ["/work"]
+        actions.isHeld = true
+        let form = NewTimelineForm(actions: actions)
+        form.title = "Chat"
+        let select = Task { await form.selectRuntime(runtime) }
+        try await eventually("the folder call") { actions.waiting == 1 }
+        #expect(form.folders == .loading)
+        #expect(!form.canCreate)
+
+        actions.isHeld = false
+        await select.value
+        #expect(form.folders == .loaded(["/work"]))
+        #expect(form.canCreate)
+    }
+
+    @Test func `scratch does not wait for the folders`() async throws {
+        actions.folders = ["/work"]
+        actions.isHeld = true
+        let form = NewTimelineForm(actions: actions)
+        form.title = "Chat"
+        let select = Task { await form.selectRuntime(runtime) }
+        try await eventually("the folder call") { actions.waiting == 1 }
+        #expect(!form.canCreate)
+        form.useScratchFolder()
+        #expect(form.canCreate)
+
+        // The late answer does not reopen the choice.
+        actions.isHeld = false
+        await select.value
+        #expect(form.folders == .loaded([]))
+        #expect(await form.create() == actions.newID)
+        #expect(actions.created.map(\.path) == [nil])
+    }
+
+    @Test(arguments: ["callTimedOut", "transportFailure", "notConnected", "runtimeInstanceUnavailable", "notRunning", "internalError"])
+    func `a failed folder call shows the reason and can run again`(reasonCode: String) async {
+        let error = NetworkCallError(reasonCode: reasonCode)
+        actions.folderError = error
+        let form = NewTimelineForm(actions: actions)
+        form.title = "Chat"
+        await form.selectRuntime(runtime)
+        #expect(form.folders == .failed(error.localizedDescription))
+        // The user sees the failure, so a scratch folder is a choice now.
+        #expect(form.canCreate)
+
+        actions.folderError = nil
+        actions.folders = ["/work"]
+        await form.retryFolders()
+        #expect(form.folders == .loaded(["/work"]))
+    }
+
+    @Test(arguments: ["capabilityUnavailable", "unknownTimelineOperation"])
+    func `a Runtime that cannot list folders offers scratch`(reasonCode: String) async {
+        actions.folderError = NetworkCallError(reasonCode: reasonCode)
+        let form = NewTimelineForm(actions: actions)
+        await form.selectRuntime(runtime)
+        #expect(form.folders == .loaded([]))
+    }
+
+    @Test func `an old folder answer does not replace a newer one`() async throws {
+        actions.folderError = NetworkCallError(reasonCode: "callTimedOut")
+        actions.isHeld = true
+        let form = NewTimelineForm(actions: actions)
+        let old = Task { await form.selectRuntime(runtime) }
+        try await eventually("the first call") { actions.waiting == 1 }
+        actions.folderError = nil
+        actions.folders = ["/work"]
+        let new = Task { await form.selectRuntime(runtime) }
+        try await eventually("the second call") { actions.waiting == 2 }
+        actions.isHeld = false
+        await new.value
+        await old.value
+        #expect(form.folders == .loaded(["/work"]))
+    }
+
     // MARK: - Issue #68, app-cancel-create-still-opens
 
     @Test func `a Timeline that is created after Cancel is not returned`() async throws {

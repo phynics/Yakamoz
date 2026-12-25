@@ -10,8 +10,7 @@ public final class NewTimelineForm {
     public private(set) var runtimeID: UUID?
     /// An absolute folder. Empty means a scratch folder that the Node manages.
     public var folder = ""
-    /// The folders that the operator of the Node allows. Empty means: scratch only.
-    public private(set) var allowedFolders: [String] = []
+    public private(set) var folders = Folders.loaded([])
     public private(set) var isCreating = false
     public private(set) var errorMessage: String?
     /// Set after a Create with an unknown outcome. It stays, because a later refusal says
@@ -19,6 +18,8 @@ public final class NewTimelineForm {
     public private(set) var duplicateWarning: String?
 
     private var isCancelled = false
+    /// The number of the last folder call. The answers of earlier ones are out of date.
+    private var folderCall = 0
 
     private let actions: any NetworkTimelineActions
 
@@ -26,20 +27,65 @@ public final class NewTimelineForm {
         self.actions = actions
     }
 
-    public var canCreate: Bool { !trimmedTitle.isEmpty && runtimeID != nil && !isCreating }
+    /// The project folders that the operator of the Node allows.
+    public enum Folders: Equatable, Sendable {
+        /// The Node may have to start the Runtime first, so this can take a minute.
+        case loading
+        /// Empty means: scratch only.
+        case loaded([String])
+        /// The reason, for the user. Only a scratch folder is possible.
+        case failed(String)
+    }
+
+    public var allowedFolders: [String] {
+        if case let .loaded(folders) = folders { folders } else { [] }
+    }
+
+    /// `false` while the folders load, because the project of a Timeline cannot change later.
+    public var canCreate: Bool {
+        !trimmedTitle.isEmpty && runtimeID != nil && !isCreating && folders != .loading
+    }
 
     private var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     public func selectRuntime(_ id: UUID?) async {
         runtimeID = id
-        allowedFolders = []
         folder = ""
-        guard let id else { return }
-        // An older Runtime does not list folders. Then only a scratch folder is offered.
-        let folders = (try? await actions.projectRoots(runtimeInstanceID: id)) ?? []
-        guard runtimeID == id else { return }
-        allowedFolders = folders
+        await loadFolders()
     }
+
+    /// Asks the Node again after ``Folders/failed(_:)``.
+    public func retryFolders() async { await loadFolders() }
+
+    /// Chooses a scratch folder without waiting for the allowed folders.
+    public func useScratchFolder() {
+        folderCall += 1
+        folder = ""
+        folders = .loaded([])
+    }
+
+    private func loadFolders() async {
+        folderCall += 1
+        guard let runtimeID else {
+            folders = .loaded([])
+            return
+        }
+        let call = folderCall
+        folders = .loading
+        let answer: Folders
+        do {
+            answer = .loaded(try await actions.projectRoots(runtimeInstanceID: runtimeID))
+        } catch let error as NetworkCallError where Self.cannotListFolders.contains(error.reasonCode) {
+            answer = .loaded([])
+        } catch {
+            answer = .failed(error.localizedDescription)
+        }
+        if call == folderCall { folders = answer }
+    }
+
+    /// The answers of a Runtime or a Node without project folders. Every other failure can
+    /// hide folders that the user would choose.
+    private static let cannotListFolders: Set = ["capabilityUnavailable", "unknownTimelineOperation"]
 
     /// Call it when the user closes the sheet. A Create that runs cannot be taken back from
     /// the Node, but ``create()`` does not return its Timeline any more.
