@@ -1,4 +1,4 @@
-.PHONY: generate build test test-network check e2e verify
+.PHONY: generate build test test-network check e2e snapshots run verify
 
 SHELL := /bin/bash
 # Disable SwiftPM macro prebuilts to avoid incompatible SwiftSyntax prebuilt modules
@@ -82,3 +82,18 @@ e2e: generate
 	@# The harness builds the Node from this checkout, so move it to the pinned revision first.
 	xcodebuild -project Yakamoz.xcodeproj -scheme YakamozNetwork $(XCODEBUILD_FLAGS) -resolvePackageDependencies
 	@./Scripts/node-harness.sh $(MAKE) test-network
+
+# The app never sees the user's own store and settings when it runs from these targets.
+APP = '$(DERIVED_DATA_PATH)/Build/Products/Debug/Yakamoz.app/Contents/MacOS/Yakamoz'
+APP_HOME = $(CURDIR)/.build/app-home
+
+# PNG files and accessibility text of the scenes in Sources/Yakamoz/Debug/SnapshotScenes.swift.
+snapshots: build
+	@rm -rf .build/snapshots && mkdir -p .build/snapshots '$(APP_HOME)'
+	@CFFIXED_USER_HOME='$(APP_HOME)' $(APP) --snapshots '$(CURDIR)/.build/snapshots'
+
+# The app with a private home folder and private settings. To start fresh, delete
+# .build/app-home and run `defaults delete me.atkn.Yakamoz.dev`.
+run: build
+	@mkdir -p '$(APP_HOME)'
+	@YAKAMOZ_PROFILE=dev CFFIXED_USER_HOME='$(APP_HOME)' $(APP)

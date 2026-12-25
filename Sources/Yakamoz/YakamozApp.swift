@@ -120,6 +120,16 @@ extension EnvironmentValues {
 }
 
 @main
+enum YakamozMain {
+    /// Not `async`: inside an asynchronous `main`, `App.main()` blocks the main actor.
+    @MainActor static func main() {
+        #if DEBUG
+            if let folder = SnapshotMode.folder { SnapshotMode.start(folder) }
+        #endif
+        YakamozApp.main()
+    }
+}
+
 struct YakamozApp: App {
     private let modelContainer: ModelContainer?
     private let runtime: YakamozRuntime?
@@ -139,15 +149,22 @@ struct YakamozApp: App {
     init() {
         YakamozLogging.bootstrap()
 
-        let settings = ProviderSettings()
-        let secrets = UserDefaultsSecretStore()
+        // `make run` sets a profile, so that it does not use the user's own settings. macOS keeps
+        // preferences outside the home folder that `CFFIXED_USER_HOME` names.
+        let profile = ProcessInfo.processInfo.environment["YAKAMOZ_PROFILE"].map { "me.atkn.Yakamoz.\($0)" }
+        let defaults = profile.flatMap { UserDefaults(suiteName: $0) } ?? .standard
+
+        let settings = ProviderSettings(defaults: defaults)
+        let secrets = UserDefaultsSecretStore(
+            suiteName: profile.map { $0 + ".secrets" } ?? UserDefaultsSecretStore.defaultSuiteName
+        )
         self.settings = settings
         self.secrets = secrets
 
         // Gnostic client mode (ADR 0002, issues #7/#8). Settings and the client session are
         // owned here and injected into the environment; the transport is the only object that
         // touches a Gnostic module. The session stays disconnected unless the pane's toggle is on.
-        let networkSettings = NetworkSettings()
+        let networkSettings = NetworkSettings(defaults: defaults)
         self.networkSettings = networkSettings
         let initialNetworkConfiguration = (try? networkSettings.brokerConfiguration(secrets: secrets))
             ?? NetworkBrokerConfiguration(
