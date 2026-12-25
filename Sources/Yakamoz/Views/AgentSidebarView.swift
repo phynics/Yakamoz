@@ -16,6 +16,8 @@ struct AgentSidebarView: View {
     @Environment(\.uiCoordinator) private var coordinator
     @Environment(\.networkSettings) private var networkSettings
     @Environment(\.networkSession) private var networkSession
+    @Environment(\.networkTimelineStore) private var networkTimelineStore
+    @Environment(\.networkTimelineActions) private var networkTimelineActions
 
     @Query(sort: \AgentModel.createdAt) private var agents: [AgentModel]
     @Query(filter: ConversationListQuery.standardPredicate, sort: \ConversationModel.createdAt, order: .reverse)
@@ -48,8 +50,13 @@ struct AgentSidebarView: View {
                 unassignedSection(group)
             }
 
-            if let networkSettings, networkSettings.isEnabled, let networkSession {
-                NetworkSidebarSection(session: networkSession)
+            if let networkSettings, networkSettings.isEnabled, let networkSession,
+               let networkTimelineStore, let networkTimelineActions
+            {
+                NetworkSidebarSection(
+                    session: networkSession, actions: networkTimelineActions,
+                    timelines: networkTimelineStore, selection: $selection
+                )
             }
         }
         .animation(.default, value: conversations.map(\.id))

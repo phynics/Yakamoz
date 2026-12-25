@@ -4,7 +4,7 @@ import Foundation
 /// A network in memory, for snapshots of the user interface. It answers from fixed data
 /// and never opens a connection.
 @MainActor
-public final class FixtureNetworkTransport: GnosticClientTransport, NetworkTurnTransport, NetworkHistoryTransport {
+public final class FixtureNetworkTransport: GnosticClientTransport, NetworkTurnTransport, NetworkHistoryTransport, NetworkTimelineActions {
     public let objects: [DiscoveredNetworkObject]
     public let page: NetworkHistoryPage
     /// The updates of the Turn that `page` shows as running.
@@ -41,6 +41,9 @@ public final class FixtureNetworkTransport: GnosticClientTransport, NetworkTurnT
     public func cancelTurn(_: NetworkTurnAddress) async throws -> Bool { throw refusal }
     public func answerPermission(_: String, approved _: Bool, in _: NetworkTurnAddress) async throws { throw refusal }
 
+    public func projectRoots(runtimeInstanceID _: UUID) async throws -> [String] { ["/Users/me/projects"] }
+    public func createTimeline(title _: String, runtimeInstanceID _: UUID, projectPath _: String?) async throws -> UUID { throw refusal }
+    public func renameTimeline(_: UUID, to _: String) async throws { throw refusal }
     public func workspaceAttachment(workspaceID _: UUID) async throws -> GnosticWorkspaceAttachment { .unavailable }
     public func workspaceEffectiveStatus(workspaceID _: UUID) async throws -> GnosticWorkspaceEffective { .unavailable }
     public func attachWorkspace(workspaceID _: UUID, to _: UUID, approved _: Bool) async throws { throw refusal }

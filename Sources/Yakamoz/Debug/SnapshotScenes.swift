@@ -7,7 +7,7 @@ import YakamozNetwork
 struct SnapshotScene {
     let name: String
     var size = CGSize(width: 720, height: 620)
-    let view: () async -> AnyView
+    let view: @MainActor () async -> AnyView
 
     static let all: [SnapshotScene] = [
         SnapshotScene(name: "chat-running") { await chat(running) },
@@ -15,7 +15,17 @@ struct SnapshotScene {
         SnapshotScene(name: "chat-empty") { await chat(FixtureNetworkTransport(objects: objects, page: .init(entries: []))) },
         SnapshotScene(name: "sidebar", size: CGSize(width: 280, height: 420)) {
             let session = await Self.session(running)
-            return AnyView(List { NetworkSidebarSection(session: session) }.listStyle(.sidebar))
+            return AnyView(List { NetworkSidebarSection(
+                session: session, actions: running, timelines: NetworkTimelineStore(transport: running),
+                selection: .constant(nil)
+            ) }.listStyle(.sidebar))
+        },
+        SnapshotScene(name: "new-timeline", size: CGSize(width: 420, height: 320)) {
+            let form = NewTimelineForm(actions: running)
+            form.title = "Fix the build"
+            await form.selectRuntime(runtimeID)
+            let runtimes = objects.compactMap { if case let .runtime(runtime) = $0 { runtime } else { nil } }
+            return AnyView(NewTimelineSheet(form: form, runtimes: runtimes, onCreate: { _ in }))
         },
     ]
 

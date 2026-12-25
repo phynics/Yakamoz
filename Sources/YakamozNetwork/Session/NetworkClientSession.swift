@@ -172,6 +172,12 @@ public final class NetworkClientSession {
         catalog.object(for: key) != nil
     }
 
+    /// The live Timeline with this ID, for example one that was just created.
+    public func timeline(id: UUID) -> NetworkTimelineRef? {
+        let matches = catalog.timelines.values.filter { $0.key.objectID == id }
+        return matches.count == 1 ? matches[0] : nil
+    }
+
     /// The key under which the network offers the object now. A restarted Node offers the
     /// same objects under a new provider ID.
     public func currentKey(for key: NetworkObjectKey) -> NetworkObjectKey {

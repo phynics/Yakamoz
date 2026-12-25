@@ -61,6 +61,11 @@ private struct NetworkTimelineStoreKey: EnvironmentKey {
     static let defaultValue: NetworkTimelineStore? = nil
 }
 
+/// Typed environment key for creating and renaming network Timelines.
+private struct NetworkTimelineActionsKey: EnvironmentKey {
+    static let defaultValue: (any NetworkTimelineActions)? = nil
+}
+
 /// Typed environment key for the network workspace attach/detach state (issue #12).
 private struct NetworkWorkspaceControllerKey: EnvironmentKey {
     static let defaultValue: NetworkWorkspaceController? = nil
@@ -112,6 +117,11 @@ extension EnvironmentValues {
         set { self[NetworkTimelineStoreKey.self] = newValue }
     }
 
+    var networkTimelineActions: (any NetworkTimelineActions)? {
+        get { self[NetworkTimelineActionsKey.self] }
+        set { self[NetworkTimelineActionsKey.self] = newValue }
+    }
+
     var networkWorkspaceController: NetworkWorkspaceController? {
         get { self[NetworkWorkspaceControllerKey.self] }
         set { self[NetworkWorkspaceControllerKey.self] = newValue }
@@ -140,6 +150,7 @@ struct YakamozApp: App {
     private let networkSettings: NetworkSettings
     private let networkSession: NetworkClientSession
     private let networkTimelineStore: NetworkTimelineStore
+    private let networkTimelineActions: any NetworkTimelineActions
     private let networkWorkspaceController: NetworkWorkspaceController
     private let setupError: String?
 
@@ -188,6 +199,7 @@ struct YakamozApp: App {
         let toolApprover = MainActorToolApprover()
         self.toolApprover = toolApprover
         networkTimelineStore = NetworkTimelineStore(transport: networkTransport)
+        networkTimelineActions = networkTransport
         networkWorkspaceController = NetworkWorkspaceController(transport: networkTransport)
 
         var resolvedStoreDescription = "(store URL not yet resolved)"
@@ -332,6 +344,7 @@ struct YakamozApp: App {
             .environment(\.networkSettings, networkSettings)
             .environment(\.networkSession, networkSession)
             .environment(\.networkTimelineStore, networkTimelineStore)
+            .environment(\.networkTimelineActions, networkTimelineActions)
             .environment(\.networkWorkspaceController, networkWorkspaceController)
     }
 

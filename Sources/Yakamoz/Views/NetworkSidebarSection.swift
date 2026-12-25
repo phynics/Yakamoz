@@ -7,6 +7,16 @@ import YakamozNetwork
 /// forward. Network entries never create a local model row.
 struct NetworkSidebarSection: View {
     let session: NetworkClientSession
+    let actions: any NetworkTimelineActions
+    let timelines: NetworkTimelineStore
+    @Binding var selection: SidebarSelection?
+
+    @State private var isCreating = false
+    /// A created Timeline that its Node has not advertised yet.
+    @State private var createdID: UUID?
+    @State private var renamed: NetworkTimelineRef?
+    @State private var newTitle = ""
+    @State private var errorMessage: String?
 
     private var content: NetworkSidebarContent {
         NetworkSidebarContent(catalog: session.catalog, openSessions: session.openSessions)
@@ -40,12 +50,40 @@ struct NetworkSidebarSection: View {
                 }
                 ForEach(content.timelines) { item in
                     NetworkTimelineRow(item: item)
+                        .contextMenu {
+                            Button("Rename…") {
+                                newTitle = item.timeline.title
+                                renamed = item.timeline
+                            }
+                            .disabled(item.status == .offline)
+                            // Only this app forgets it. No Node operation deletes a Timeline.
+                            Button("Close") { close(item.id) }
+                                .disabled(session.openSessions[item.id] == nil)
+                        }
                         .tag(SidebarSelection.network(.timeline(item.id)))
                 }
             }
         } header: {
             header
         }
+        .sheet(isPresented: $isCreating) {
+            NewTimelineSheet(
+                form: NewTimelineForm(actions: actions),
+                runtimes: content.runtimes.filter { $0.compatibility.isCompatible && !content.isOffline($0.key) },
+                onCreate: { createdID = $0 }
+            )
+        }
+        .onChange(of: createdID.flatMap(session.timeline(id:))?.key) { _, key in
+            guard let key else { return }
+            createdID = nil
+            selection = .network(.timeline(key))
+        }
+        .alert("Rename Timeline", isPresented: Binding(get: { renamed != nil }, set: { if !$0 { renamed = nil } })) {
+            TextField("Title", text: $newTitle)
+            Button("Rename") { rename() }
+            Button("Cancel", role: .cancel) {}
+        }
+        .errorAlert("Couldn't Rename the Timeline", message: $errorMessage)
 
         if session.state.isOnline, !content.runtimes.isEmpty {
             Section("Runtimes") {
@@ -86,6 +124,11 @@ struct NetworkSidebarSection: View {
                 .help(session.state.label)
                 .accessibilityLabel("Network \(session.state.shortLabel)")
             if session.state.isOnline {
+                Button { isCreating = true } label: { Image(systemName: "plus") }
+                    .buttonStyle(.borderless)
+                    .help("New Timeline")
+                    .accessibilityLabel("New Timeline")
+                    .disabled(content.runtimes.isEmpty)
                 Button {
                     Task { await session.forceRefresh() }
                 } label: {
@@ -96,6 +139,25 @@ struct NetworkSidebarSection: View {
                 .accessibilityLabel("Refresh Network")
             }
         }
+    }
+
+    private func rename() {
+        guard let timeline = renamed else { return }
+        let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, title != timeline.title else { return }
+        Task {
+            do {
+                try await actions.renameTimeline(timeline.key.objectID, to: title)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func close(_ key: NetworkObjectKey) {
+        if selection == .network(.timeline(key)) { selection = nil }
+        session.closeSession(key)
+        timelines.close(key.objectID)
     }
 
     private func statusRow(_ text: String, systemImage: String) -> some View {
