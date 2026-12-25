@@ -1,14 +1,20 @@
 #if DEBUG
 import Foundation
 
-/// A network in memory, for snapshots of the user interface. It offers fixed objects and
-/// never opens a connection.
+/// A network in memory, for snapshots of the user interface. It answers from fixed data
+/// and never opens a connection.
 @MainActor
-public final class FixtureNetworkTransport: GnosticClientTransport {
+public final class FixtureNetworkTransport: GnosticClientTransport, NetworkTurnTransport, NetworkHistoryTransport {
     public let objects: [DiscoveredNetworkObject]
+    public let page: NetworkHistoryPage
+    /// The updates of the Turn that `page` shows as running.
+    public let runningUpdates: [NetworkTurnUpdate]
+    public nonisolated let maximumPromptBytes = 1400
 
-    public init(objects: [DiscoveredNetworkObject]) {
+    public init(objects: [DiscoveredNetworkObject], page: NetworkHistoryPage, runningUpdates: [NetworkTurnUpdate] = []) {
         self.objects = objects
+        self.page = page
+        self.runningUpdates = runningUpdates
     }
 
     public func connect(_: NetworkBrokerConfiguration) async throws {}
@@ -21,13 +27,25 @@ public final class FixtureNetworkTransport: GnosticClientTransport {
         return stream
     }
 
+    public func history(timelineID _: UUID, from _: NetworkHistoryAnchor) async throws -> NetworkHistoryPage { page }
+
+    public func turnUpdates(_: NetworkTurnAddress) async throws -> AsyncThrowingStream<NetworkTurnUpdate, any Error> {
+        AsyncThrowingStream { _ in }
+    }
+
+    public func replayTurn(_: NetworkTurnAddress, after cursor: Int) async throws -> NetworkTurnReplayPage {
+        NetworkTurnReplayPage(updates: runningUpdates.filter { $0.sequence > cursor })
+    }
+
+    public func runTurn(_: NetworkTurnAddress, prompt _: String) async throws { throw refusal }
+    public func cancelTurn(_: NetworkTurnAddress) async throws -> Bool { throw refusal }
+    public func answerPermission(_: String, approved _: Bool, in _: NetworkTurnAddress) async throws { throw refusal }
+
     public func workspaceAttachment(workspaceID _: UUID) async throws -> GnosticWorkspaceAttachment { .unavailable }
     public func workspaceEffectiveStatus(workspaceID _: UUID) async throws -> GnosticWorkspaceEffective { .unavailable }
     public func attachWorkspace(workspaceID _: UUID, to _: UUID, approved _: Bool) async throws { throw refusal }
     public func detachWorkspace(workspaceID _: UUID, from _: UUID) async throws { throw refusal }
-    public func runTurn(_: GnosticTurnRequest) async throws -> AsyncStream<GnosticTurnEvent> { throw refusal }
-    public func respondToPermission(correlationID _: String, approved _: Bool, request _: GnosticTurnRequest) async throws { throw refusal }
 
-    private var refusal: GnosticTransportError { .notConnected }
+    private var refusal: NetworkCallError { NetworkCallError(reasonCode: "timelineBusy", isRetryable: true) }
 }
 #endif

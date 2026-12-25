@@ -7,7 +7,7 @@ struct ContentView: View {
     @State private var selection: SidebarSelection?
 
     @Environment(\.networkSession) private var networkSession
-    @Environment(\.gnosticBackend) private var gnosticBackend
+    @Environment(\.networkTimelineStore) private var networkTimelineStore
 
     @Query(sort: \AgentModel.createdAt) private var agents: [AgentModel]
     @Query(filter: ConversationListQuery.standardPredicate) private var conversations: [ConversationModel]
@@ -37,11 +37,11 @@ struct ContentView: View {
                 unavailable
             }
         case let .network(networkSelection):
-            if let networkSession, let gnosticBackend {
+            if let networkSession, let networkTimelineStore {
                 networkDetail(
                     networkSelection,
                     session: networkSession,
-                    backend: gnosticBackend
+                    timelines: networkTimelineStore
                 )
             } else {
                 unavailable
@@ -51,22 +51,28 @@ struct ContentView: View {
         }
     }
 
-    /// Timelines open the network chat surface (#10); Ascendants and Workspaces open
+    /// Timelines open the network chat; Ascendants and Workspaces open
     /// detail surfaces whose timeline links route back through the sidebar selection.
     @ViewBuilder
     private func networkDetail(
         _ networkSelection: NetworkSidebarSelection,
         session: NetworkClientSession,
-        backend: GnosticBackend
+        timelines: NetworkTimelineStore
     ) -> some View {
         let openTimeline: (NetworkObjectKey) -> Void = { selection = .network(.timeline($0)) }
         switch networkSelection {
         case let .timeline(key):
-            NetworkChatView(key: key, session: session, backend: backend)
+            NetworkChatView(key: key, session: session, model: timelines.model(for: key.objectID))
+                // Not the whole key: a restarted Node offers the same Timeline under a new
+                // provider ID, and the view must keep the draft.
+                .id(key.objectID)
+                .onChange(of: session.currentKey(for: key)) { openTimeline($1) }
         case let .ascendant(key):
             NetworkAscendantDetailView(key: key, session: session, onOpenTimeline: openTimeline)
+                .onChange(of: session.currentKey(for: key)) { selection = .network(.ascendant($1)) }
         case let .workspace(key):
             NetworkWorkspaceDetailView(key: key, session: session, onOpenTimeline: openTimeline)
+                .onChange(of: session.currentKey(for: key)) { selection = .network(.workspace($1)) }
         }
     }
 

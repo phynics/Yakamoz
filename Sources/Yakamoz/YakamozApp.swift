@@ -56,10 +56,9 @@ private struct NetworkSessionKey: EnvironmentKey {
     static let defaultValue: NetworkClientSession? = nil
 }
 
-/// Typed environment key for the network chat backend (issue #10). The same transport
-/// instance the session drives, wrapped as a `ChatRunning` runner for network Turns.
-private struct GnosticBackendKey: EnvironmentKey {
-    static let defaultValue: GnosticBackend? = nil
+/// Typed environment key for the opened network Timelines.
+private struct NetworkTimelineStoreKey: EnvironmentKey {
+    static let defaultValue: NetworkTimelineStore? = nil
 }
 
 /// Typed environment key for the network workspace attach/detach state (issue #12).
@@ -108,9 +107,9 @@ extension EnvironmentValues {
         set { self[NetworkSessionKey.self] = newValue }
     }
 
-    var gnosticBackend: GnosticBackend? {
-        get { self[GnosticBackendKey.self] }
-        set { self[GnosticBackendKey.self] = newValue }
+    var networkTimelineStore: NetworkTimelineStore? {
+        get { self[NetworkTimelineStoreKey.self] }
+        set { self[NetworkTimelineStoreKey.self] = newValue }
     }
 
     var networkWorkspaceController: NetworkWorkspaceController? {
@@ -140,7 +139,7 @@ struct YakamozApp: App {
     private let providerStatus: ProviderStatusViewModel?
     private let networkSettings: NetworkSettings
     private let networkSession: NetworkClientSession
-    private let networkBackend: GnosticBackend
+    private let networkTimelineStore: NetworkTimelineStore
     private let networkWorkspaceController: NetworkWorkspaceController
     private let setupError: String?
 
@@ -185,13 +184,10 @@ struct YakamozApp: App {
         let approver = MainActorApprover()
         terminalApprover = approver
         // Owned here so the same instance backs both the runtime's permissioned-tool gate and
-        // ChatView's approval banner (pending list). YAK-31. Network Turns reuse it too
-        // (issue #10), so remote permission requests render in the same banner.
+        // ChatView's approval banner (pending list). YAK-31.
         let toolApprover = MainActorToolApprover()
         self.toolApprover = toolApprover
-        // The network chat backend shares the session's transport (one broker connection)
-        // and the shared approval banner.
-        networkBackend = GnosticBackend(transport: networkTransport, approver: toolApprover)
+        networkTimelineStore = NetworkTimelineStore(transport: networkTransport)
         networkWorkspaceController = NetworkWorkspaceController(transport: networkTransport)
 
         var resolvedStoreDescription = "(store URL not yet resolved)"
@@ -335,7 +331,7 @@ struct YakamozApp: App {
             .environment(\.providerStatus, providerStatus)
             .environment(\.networkSettings, networkSettings)
             .environment(\.networkSession, networkSession)
-            .environment(\.gnosticBackend, networkBackend)
+            .environment(\.networkTimelineStore, networkTimelineStore)
             .environment(\.networkWorkspaceController, networkWorkspaceController)
     }
 

@@ -125,13 +125,6 @@ targets:
         product: GnosticClient
       - package: Gnostic
         product: GnosticProtocol
-      # GnosticBackend conforms to the shared ChatRunning seam, which traffics in
-      # PositronicKit's TurnEvent vocabulary. Only this module's backend adapter names
-      # those types; the app target still never imports them.
-      - package: PositronicKit
-        product: PositronicKit
-      - package: PositronicKit
-        product: PKContracts
       - package: swift-log
         product: Logging
       - package: ErrorKit
@@ -218,10 +211,6 @@ targets:
         product: GnosticClient
       - package: Gnostic
         product: GnosticProtocol
-      - package: PositronicKit
-        product: PositronicKit
-      - package: PositronicKit
-        product: PKContracts
       - package: swift-log
         product: Logging
 schemes:

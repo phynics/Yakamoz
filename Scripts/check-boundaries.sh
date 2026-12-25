@@ -17,6 +17,7 @@ forbid() {
 forbid 'only LiveGnosticClientTransport.swift imports a Gnostic module' \
     'Gnostic|Axoloty' Sources '/LiveGnosticClientTransport\.swift:'
 forbid 'the app target imports no PositronicKit module' 'PositronicKit|PK[A-Z]' Sources/Yakamoz
+forbid 'YakamozNetwork does not use PositronicKit' 'PositronicKit|PK[A-Z]' Sources/YakamozNetwork
 forbid 'YakamozCore does not know the network client' 'YakamozNetwork' Sources/YakamozCore
 
 if git grep -nE '^[[:space:]]+path:' -- project.yml | grep -q .; then

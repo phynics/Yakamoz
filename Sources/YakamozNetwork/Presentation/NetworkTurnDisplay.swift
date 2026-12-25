@@ -1,0 +1,49 @@
+/// The notice under a Turn, and whether the user can act on it.
+public struct NetworkTurnNotice: Equatable, Sendable {
+    public enum Action: Equatable, Sendable {
+        /// Sends the same Turn again. Safe, because the Node did not start it.
+        case tryAgain
+        /// Attaches to the same Turn again.
+        case checkAgain
+    }
+
+    public let text: String
+    public let isError: Bool
+    public let action: Action?
+
+    public init(text: String, isError: Bool, action: Action? = nil) {
+        self.text = text
+        self.isError = isError
+        self.action = action
+    }
+}
+
+public extension NetworkTranscriptTurn {
+    /// `nil` for a running Turn and for a completed Turn.
+    var notice: NetworkTurnNotice? {
+        switch phase {
+        case .running, .ended(.completed):
+            nil
+        case .ended(.cancelled):
+            NetworkTurnNotice(text: "Cancelled", isError: false)
+        case .ended(.endedUnspecified):
+            NetworkTurnNotice(text: "The Runtime stopped without a reason. The answer can be incomplete.", isError: false)
+        case .ended(.insertionUnknown):
+            NetworkTurnNotice(
+                text: "The Node does not know whether the Runtime received this message. Check the result before you send it again.",
+                isError: true
+            )
+        case .ended(.unavailable):
+            NetworkTurnNotice(text: "The Node could not read how this Turn ended.", isError: true)
+        case let .ended(.failed(reasonCode, message)):
+            NetworkTurnNotice(text: message ?? reasonCode.map { "The Turn failed (\($0))." } ?? "The Turn failed.", isError: true)
+        case let .refused(error):
+            NetworkTurnNotice(text: error.localizedDescription, isError: true, action: error.isRetryable ? .tryAgain : nil)
+        case let .observationLost(error):
+            NetworkTurnNotice(
+                text: "Yakamoz lost the connection to this Turn. It can still be running. \(error.localizedDescription)",
+                isError: true, action: .checkAgain
+            )
+        }
+    }
+}

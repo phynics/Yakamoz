@@ -10,8 +10,11 @@ struct SnapshotScene {
     let view: () async -> AnyView
 
     static let all: [SnapshotScene] = [
+        SnapshotScene(name: "chat-running") { await chat(running) },
+        SnapshotScene(name: "chat-outcomes", size: CGSize(width: 720, height: 900)) { await chat(outcomes) },
+        SnapshotScene(name: "chat-empty") { await chat(FixtureNetworkTransport(objects: objects, page: .init(entries: []))) },
         SnapshotScene(name: "sidebar", size: CGSize(width: 280, height: 420)) {
-            let session = await Self.session(FixtureNetworkTransport(objects: objects))
+            let session = await Self.session(running)
             return AnyView(List { NetworkSidebarSection(session: session, selection: nil) }.listStyle(.sidebar))
         },
     ]
@@ -38,6 +41,39 @@ struct SnapshotScene {
         )),
     ]
 
+    private static func entry(_ id: String, _ content: NetworkHistoryEntry.Content, running: Bool = false) -> NetworkHistoryEntry {
+        NetworkHistoryEntry(clientTurnID: id, content: content, timestamp: .now, turnIsRunning: running)
+    }
+
+    private static let running = FixtureNetworkTransport(
+        objects: objects,
+        page: .init(entries: [
+            entry("1", .prompt("Why does the build fail?")),
+            entry("1", .answer("The **linker** cannot find `libfoo`:\n\n```\nld: library not found for -lfoo\n```\n\n1. Install it.\n2. Build again.")),
+            entry("1", .outcome(.completed)),
+            entry("2", .prompt("Install it for me."), running: true),
+        ], startCursor: "start", hasMore: true),
+        runningUpdates: [
+            .init(sequence: 1, thought: "I need the package manager."),
+            .init(sequence: 2, plans: [.init(id: "p", entries: [
+                .init(content: "Find the package", priority: "high", status: "completed"),
+                .init(content: "Install it", priority: "high", status: "in_progress"),
+                .init(content: "Build", priority: "medium", status: "pending"),
+            ])]),
+            .init(sequence: 3, text: .append("I found the package `foo`.")),
+            .init(sequence: 4, tools: [.init(id: "t1", title: "Search packages", status: .completed, content: "foo 1.2")]),
+            .init(sequence: 5, permissions: [.init(id: "1", toolCallID: "t2", title: "Run: brew install foo", status: .pending)]),
+        ]
+    )
+
+    private static let outcomes = FixtureNetworkTransport(
+        objects: objects,
+        page: .init(entries: [
+            ("cancelled", NetworkTurnOutcome.cancelled), ("ended", .endedUnspecified), ("unknown", .insertionUnknown),
+            ("unavailable", .unavailable), ("failed", .failed(reasonCode: nil, message: nil)),
+        ].flatMap { id, outcome in [entry(id, .prompt("Turn: \(id)")), entry(id, .outcome(outcome))] })
+    )
+
     private static func session(_ transport: FixtureNetworkTransport) async -> NetworkClientSession {
         let session = NetworkClientSession(
             configuration: .init(host: "fixture", port: 1883, namespace: "fixture", identity: "fixture", isEnabled: true),
@@ -45,6 +81,14 @@ struct SnapshotScene {
         )
         await session.start()
         return session
+    }
+
+    private static func chat(_ transport: FixtureNetworkTransport) async -> AnyView {
+        AnyView(NetworkChatView(
+            key: timelineKey,
+            session: await Self.session(transport),
+            model: NetworkTimelineModel(timelineID: timelineKey.objectID, transport: transport)
+        ))
     }
 }
 #endif

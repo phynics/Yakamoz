@@ -61,6 +61,14 @@ struct NetworkDisplayTests {
         #expect(NetworkChatAvailability.resolve(connection: .online, status: .degraded("x"), isArchived: false) == .ready)
     }
 
+    @Test func `without a Runtime the history is readable but no Turn can start`() {
+        let missing = NetworkChatAvailability.resolve(connection: .online, status: .live, isArchived: false, hasRuntime: false)
+        #expect(missing.reason?.contains("cannot run Turns") == true)
+        #expect(missing.canReadHistory)
+        #expect(NetworkChatAvailability.resolve(connection: .online, status: .live, isArchived: true).canReadHistory)
+        #expect(!NetworkChatAvailability.resolve(connection: .online, status: .offline, isArchived: false).canReadHistory)
+    }
+
     // MARK: - Display strings
 
     @Test("Workspace display names prefer the last path component, then the host")

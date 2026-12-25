@@ -138,81 +138,6 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
         }
     }
 
-    public func runTurn(_ request: GnosticTurnRequest) async throws -> AsyncStream<GnosticTurnEvent> {
-        guard session != nil, let turnClient else { throw GnosticTransportError.notConnected }
-        let providerID = request.timelineKey.providerID
-        let pair = AsyncStream<GnosticTurnEvent>.makeStream(bufferingPolicy: .bufferingNewest(256))
-
-        let task = Task {
-            do {
-                // Subscribe before running so no live update is missed (Gnostic's
-                // documented consumer sequence).
-                let updates = try await turnClient.updates(
-                    for: request.clientTurnID,
-                    timelineID: request.timelineID,
-                    providerID: providerID
-                )
-                async let runResult = turnClient.run(
-                    message: request.message,
-                    timelineID: request.timelineID,
-                    clientTurnID: request.clientTurnID,
-                    providerID: providerID
-                )
-
-                var sawTerminal = false
-                for try await update in updates {
-                    for event in Self.map(update) {
-                        pair.continuation.yield(event)
-                        if event.isTerminal { sawTerminal = true }
-                    }
-                }
-
-                do {
-                    _ = try await runResult
-                } catch {
-                    if !sawTerminal {
-                        pair.continuation.yield(.failed(
-                            message: Self.message(for: error),
-                            retryable: true
-                        ))
-                        sawTerminal = true
-                    }
-                }
-                if !sawTerminal {
-                    // The channel subscription ended without a terminal update
-                    // (disconnect, provider eviction, retention compaction). Surface a
-                    // recoverable failure instead of letting the UI hang on a stream.
-                    pair.continuation.yield(.failed(
-                        message: "The connection ended before the turn completed.",
-                        retryable: true
-                    ))
-                }
-                pair.continuation.finish()
-            } catch {
-                pair.continuation.yield(.failed(message: Self.message(for: error), retryable: true))
-                pair.continuation.finish()
-            }
-        }
-        pair.continuation.onTermination = { _ in task.cancel() }
-        return pair.stream
-    }
-
-    public func respondToPermission(
-        correlationID: String,
-        approved: Bool,
-        request: GnosticTurnRequest
-    ) async throws {
-        guard let turnClient else { throw GnosticTransportError.notConnected }
-        let providerID = request.timelineKey.providerID
-        let response = TurnPermissionResponse(
-            correlationID: correlationID,
-            timelineID: request.timelineID,
-            clientTurnID: request.clientTurnID,
-            approved: approved
-        )
-        try turnClient.respond(to: response, providerID: providerID)
-    }
-
     public func workspaceAttachment(workspaceID: UUID) async throws -> GnosticWorkspaceAttachment {
         guard let workspaceClient else { throw GnosticTransportError.notConnected }
         return Self.map(await workspaceClient.attachmentStatus(workspaceID: workspaceID))
@@ -269,56 +194,6 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
     }
 
     // MARK: - Gnostic -> module-local mapping
-
-    /// Maps one turn update into zero or more module-local events.
-    ///
-    /// Internal rather than private so `LiveGnosticClientTransportMappingTests` can pin the
-    /// vocabulary against recorded `TurnUpdate` fixtures without a broker.
-    static func map(_ update: TurnUpdate) -> [GnosticTurnEvent] {
-        switch update.updateKind {
-        case .assistantText:
-            return update.text.map { [.textDelta($0)] } ?? []
-        case .assistantTextSnapshot:
-            return update.text.map { [.textSnapshot($0)] } ?? []
-        case .toolCall, .toolState:
-            let states = update.toolStates.isEmpty
-                ? [update.toolState].compactMap(\.self)
-                : update.toolStates
-            return states.map { state in
-                .toolState(GnosticTurnToolState(
-                    toolCallID: state.toolCallID,
-                    title: state.title,
-                    status: GnosticTurnToolState.Status(rawValue: state.status),
-                    content: state.content
-                ))
-            }
-        case .permissionState:
-            let states = update.permissionStates.isEmpty
-                ? [update.permissionState].compactMap(\.self)
-                : update.permissionStates
-            return states.map { state in
-                .permission(GnosticTurnPermissionRequest(
-                    correlationID: state.correlationID,
-                    toolCallID: state.toolCallID,
-                    title: state.title,
-                    status: GnosticTurnPermissionRequest.Status(rawValue: state.status)
-                ))
-            }
-        case .completion:
-            return [.completed]
-        case .cancellation:
-            return [.cancelled]
-        case .error:
-            return [.failed(
-                message: update.text.flatMap { $0.isEmpty ? nil : $0 }
-                    ?? update.reasonCode
-                    ?? "The Ascendant reported a turn failure.",
-                retryable: update.retryable ?? false
-            )]
-        case .thought, .plan, nil:
-            return []
-        }
-    }
 
     private static func message(for error: Error) -> String {
         (error as? any LocalizedError)?.errorDescription ?? error.localizedDescription
