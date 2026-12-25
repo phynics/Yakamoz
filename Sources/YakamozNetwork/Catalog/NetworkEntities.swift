@@ -226,6 +226,8 @@ public struct NetworkWorkspaceRef: Identifiable, Hashable, Sendable {
     public let effectiveStatus: NetworkWorkspaceEffectiveStatus
     /// Display names of the safe custom tools the workspace exposes.
     public let toolNames: [String]
+    /// `false` when the advertisement had no room for every tool.
+    public let toolsComplete: Bool
     /// Origin of the advertisement.
     public let provenance: NetworkProvenance
     /// Protocol compatibility with this client.
@@ -243,6 +245,7 @@ public struct NetworkWorkspaceRef: Identifiable, Hashable, Sendable {
         status: NetworkWorkspaceStatus,
         effectiveStatus: NetworkWorkspaceEffectiveStatus,
         toolNames: [String],
+        toolsComplete: Bool = true,
         provenance: NetworkProvenance,
         compatibility: NetworkCompatibility
     ) {
@@ -252,6 +255,7 @@ public struct NetworkWorkspaceRef: Identifiable, Hashable, Sendable {
         self.status = status
         self.effectiveStatus = effectiveStatus
         self.toolNames = toolNames
+        self.toolsComplete = toolsComplete
         self.provenance = provenance
         self.compatibility = compatibility
     }

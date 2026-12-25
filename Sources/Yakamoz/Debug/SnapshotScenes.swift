@@ -57,6 +57,12 @@ struct SnapshotScene {
             let runtimes = objects.compactMap { if case let .runtime(runtime) = $0 { runtime } else { nil } }
             return AnyView(NewTimelineSheet(form: form, runtimes: runtimes, onCreate: { _ in }))
         },
+        SnapshotScene(name: "workspace-tools-cut", size: CGSize(width: 640, height: 480)) {
+            await workspace(toolNames: ["Read file", "Search"])
+        },
+        SnapshotScene(name: "workspace-tools-unlisted", size: CGSize(width: 640, height: 480)) {
+            await workspace(toolNames: [])
+        },
         SnapshotScene(name: "inspector", size: CGSize(width: 360, height: 640)) {
             AnyView(NetworkInspectorView(timelineID: timelineKey.objectID, isOnline: true, transport: running))
         },
@@ -143,6 +149,20 @@ struct SnapshotScene {
         )
         await session.start()
         return session
+    }
+
+    /// A Workspace whose advertisement does not hold every tool.
+    private static func workspace(toolNames: [String]) async -> AnyView {
+        let workspace = NetworkWorkspaceRef(
+            key: .init(objectID: UUID(uuidString: "00000000-0000-4000-8000-0000000000C1")!, providerID: provider),
+            uri: "file:///Users/me/projects/app", trustLevel: .restricted, status: .active, effectiveStatus: .available,
+            toolNames: toolNames, toolsComplete: false,
+            provenance: .init(providerID: provider), compatibility: compatible
+        )
+        let session = await Self.session(FixtureNetworkTransport(objects: [.workspace(workspace)], page: .init(entries: [])))
+        return AnyView(NetworkWorkspaceDetailView(key: workspace.key, session: session, onOpenTimeline: { _ in })
+            // Its scroll view has no size of its own, and the window would shrink.
+            .frame(width: 640, height: 480))
     }
 
     private static func chat(_ transport: FixtureNetworkTransport, model: NetworkTimelineModel? = nil) async -> AnyView {

@@ -133,4 +133,18 @@ struct NetworkDisplayTests {
         #expect(catalog.runtime(for: timeline)?.name == "Ada")
         #expect(catalog.runtime(for: foreign) == nil)
     }
+
+    @Test func `a Workspace says when its tool list is not complete`() {
+        func note(_ names: [String], complete: Bool) -> String? {
+            NetworkWorkspaceRef(
+                key: TestEntities.key(UUID()), uri: "file:///project", trustLevel: .full, status: .active,
+                effectiveStatus: .available, toolNames: names, toolsComplete: complete,
+                provenance: NetworkProvenance(providerID: "provider.one"), compatibility: TestEntities.compatibility()
+            ).toolsNote
+        }
+        #expect(note(["Grep"], complete: true) == nil)
+        #expect(note(["Grep"], complete: false) == "More tools are not listed.")
+        #expect(note([], complete: true) == "No tools advertised.")
+        #expect(note([], complete: false) == "The advertisement of this Workspace does not list its tools.")
+    }
 }
