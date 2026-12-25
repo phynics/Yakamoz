@@ -58,7 +58,7 @@ work. Commit per issue at the end:
 
 ## Vocabulary and decisions
 
-- [`CONTEXT.md`](../CONTEXT.md) — the domain glossary. Yakamoz-owned terms only;
-  PositronicKit owns its own vocabulary.
+- [`CONTEXT.md`](../CONTEXT.md) — the domain glossary: how the terms of Gnostic appear in Yakamoz.
+  Gnostic owns the vocabulary.
 - [`docs/adr/`](adr/) — one-paragraph decisions that are hard to reverse, surprising without
   context, and the result of a real trade-off. Most changes do not need one.
