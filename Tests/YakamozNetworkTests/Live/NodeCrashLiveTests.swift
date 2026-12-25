@@ -53,7 +53,7 @@ struct NodeCrashLiveTests {
         session.openSession(key)
 
         let model = NetworkTimelineModel(timelineID: id, transport: transport)
-        await model.loadNewest()
+        await model.refresh()
         model.send("[fixture:wait]")
         try await Task.sleep(for: .seconds(2))
         #expect(model.turns.last?.phase == .running)
@@ -64,7 +64,7 @@ struct NodeCrashLiveTests {
 
         try await eventually("the end", limit: .seconds(60)) { !model.isBusy }
         // The chat view does this when the Timeline is ready again.
-        await model.loadNewest()
+        await model.refresh()
         #expect(model.turns.map(\.phase) == [.ended(.insertionUnknown)])
         try await eventually("the new key", limit: .seconds(60)) { session.currentKey(for: key) != key }
 
