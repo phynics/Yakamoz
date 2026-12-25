@@ -26,6 +26,7 @@ struct AgentSidebarView: View {
     @State private var expandedAgentIds: Set<UUID> = []
     @State private var creationError: String?
     @State private var pendingOperatorDeletion: AgentSidebarGroup?
+    @State private var networkDialogs = NetworkTimelineDialogs()
 
     @Environment(\.openWindow) private var openWindow
 
@@ -51,11 +52,19 @@ struct AgentSidebarView: View {
             }
 
             if let networkSettings, networkSettings.isEnabled, let networkSession,
-               let networkTimelineStore, let networkTimelineActions
+               let networkTimelineStore
             {
                 NetworkSidebarSection(
-                    session: networkSession, actions: networkTimelineActions,
-                    timelines: networkTimelineStore, selection: $selection
+                    session: networkSession, timelines: networkTimelineStore,
+                    dialogs: networkDialogs, selection: $selection
+                )
+            }
+        }
+        .background {
+            if let networkSession, let networkTimelineActions {
+                NetworkTimelineDialogsView(
+                    dialogs: networkDialogs, session: networkSession, actions: networkTimelineActions,
+                    onOpen: { selection = .network(.timeline($0)) }
                 )
             }
         }

@@ -16,8 +16,8 @@ struct SnapshotScene {
         SnapshotScene(name: "sidebar", size: CGSize(width: 280, height: 420)) {
             let session = await Self.session(running)
             return AnyView(List { NetworkSidebarSection(
-                session: session, actions: running, timelines: NetworkTimelineStore(transport: running),
-                selection: .constant(nil)
+                session: session, timelines: NetworkTimelineStore(transport: running),
+                dialogs: NetworkTimelineDialogs(), selection: .constant(nil)
             ) }.listStyle(.sidebar))
         },
         SnapshotScene(name: "new-timeline", size: CGSize(width: 420, height: 320)) {
