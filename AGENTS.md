@@ -88,7 +88,7 @@ directory. The loop is **issue → implement → review → issue → …**.
   implementing.
 - **Implement** — one issue at a time, scoped to the issue; TDD red → green → refactor.
 - **Verify** — `make verify` for changes touching `Sources/`, `Tests/`, or `project.yml`;
-  CI gates docs-only changes.
+  before the merge, because CI is turned off. Docs-only changes need `make check`.
 - **Review** — fresh context, correctness first; findings become issues unless fixed in the
   same change.
 - **Close** — resolution note with verification evidence, then close.

@@ -48,8 +48,9 @@ make e2e          # opt-in: live tests against a private broker and a real Gnost
 make test TEST_FILTER=NetworkTurnRunnerTests
 ```
 
-`make verify` is the CI gate. It parses the `xcodebuild` output and fails if the executed test
-count is zero. The tests never touch the network: they use a fake transport.
+CI is turned off, so run `make verify` locally before a merge. It parses the `xcodebuild` output and
+fails if the executed test count is zero. The tests never touch the network: they use a fake
+transport.
 
 To run the app with your own settings, open the generated `Yakamoz.xcodeproj` in Xcode and run the
 **Yakamoz** scheme.
