@@ -42,6 +42,18 @@ struct SnapshotScene {
                 actions: running
             ))
         },
+        SnapshotScene(name: "workspace-unavailable", size: CGSize(width: 320, height: 120)) {
+            let timeline = NetworkTimelineRef(
+                key: timelineKey, title: "Fix the build", isArchived: false, isPrivate: false,
+                runtimeInstanceID: runtimeID, attachedWorkspaceIDs: [runtimeID],
+                provenance: .init(providerID: provider), compatibility: compatible
+            )
+            let transport = FixtureNetworkTransport(objects: [.timeline(timeline)], page: .init(entries: []))
+            return AnyView(NetworkWorkspaceMenu(
+                timelineKey: timelineKey, session: await Self.session(transport),
+                controller: NetworkWorkspaceController(transport: transport)
+            ).padding())
+        },
         SnapshotScene(name: "new-timeline", size: CGSize(width: 420, height: 320)) {
             await newTimeline(running)
         },
