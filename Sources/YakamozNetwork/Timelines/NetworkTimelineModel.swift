@@ -46,6 +46,8 @@ public final class NetworkTimelineModel {
     public private(set) var isLoadingHistory = false
     /// `false` until one read succeeded. Before that, an empty history means nothing.
     public private(set) var hasLoadedHistory = false
+    /// The message that the user did not send yet.
+    public var draft = ""
     public var errorMessage: String? { actionError ?? historyError }
     private var actionError: String?
     private var historyError: String?
@@ -63,8 +65,9 @@ public final class NetworkTimelineModel {
     private var tasks: [String: Task<Void, Never>] = [:]
     private var lastRead: Task<Void, Never>?
     private var isDetached = false
-    /// The requests that the user answered. The Node updates them later.
-    private var answered: Set<String> = []
+    /// When the user answered a request, by client Turn ID and permission ID. The Node
+    /// updates the request later.
+    private var answered: [String: [String: ContinuousClock.Instant]] = [:]
 
     public init(
         timelineID: UUID,
@@ -149,6 +152,12 @@ public final class NetworkTimelineModel {
         await inOrder { await self.readBack(toStartOf: self.history.turns.first?.id) }
     }
 
+    /// Reads what happened since the last read and keeps the older pages. It also follows a
+    /// running Turn that was lost. Call it when the Timeline appears or comes back.
+    public func refresh() async {
+        await inOrder { await self.readLater(followsLostTurns: true) }
+    }
+
     /// Reads what followed the last loaded entry, for example after a Turn ended.
     public func loadLater() async {
         await inOrder { await self.readLater() }
@@ -170,7 +179,7 @@ public final class NetworkTimelineModel {
 
     private func readNewest() async {
         guard await read(.newest, { $0.replace(with: $1) }) else { return }
-        for turn in history.turns where turn.isRunning && followed[turn.id]?.state.isFinished != true { follow(turn) }
+        followRunningTurns()
         await readBack(toStartOf: history.turns.last?.id)
     }
 
@@ -182,24 +191,29 @@ public final class NetworkTimelineModel {
         }
     }
 
-    private func readLater() async {
+    private func followRunningTurns() {
+        for turn in history.turns where turn.isRunning && followed[turn.id]?.state.isFinished != true { follow(turn) }
+    }
+
+    private func readLater(followsLostTurns: Bool = false) async {
         guard var cursor = history.endCursor else { return await readNewest() }
         while true {
             var next: String?
-            await read(.after(cursor)) {
+            let isRead = await read(.after(cursor)) {
                 $0.append($1)
                 next = $1.hasMore ? $1.endCursor : nil
             }
+            if isRead, next == nil, followsLostTurns { return followRunningTurns() }
             guard let next else { break }
             cursor = next
         }
         // Another client can have started a Turn. A Turn that was followed before is not
-        // followed again here, because a lost one would then repeat without an end.
+        // followed again here, because this also runs after a loss, and a lost one would then
+        // repeat without an end.
         for turn in history.turns where turn.isRunning && followed[turn.id] == nil { follow(turn) }
     }
 
     /// Returns `false` when nothing was read.
-    @discardableResult
     private func read(
         _ anchor: NetworkHistoryAnchor,
         _ update: (inout NetworkHistory, NetworkHistoryPage) -> Void
@@ -229,7 +243,15 @@ public final class NetworkTimelineModel {
 
     // MARK: - Turns
 
-    /// Returns `false` when the message is too long. Keep the draft in that case.
+    /// Returns `false` and keeps the draft when it is too long.
+    @discardableResult
+    public func sendDraft() -> Bool {
+        guard send(draft) else { return false }
+        draft = ""
+        return true
+    }
+
+    /// Returns `false` when the message is too long.
     @discardableResult
     public func send(_ prompt: String) -> Bool {
         let bytes = prompt.utf8.count
@@ -276,15 +298,28 @@ public final class NetworkTimelineModel {
         guard let turn = turns.first(where: { $0.id == turnID }),
               turn.pendingPermissions.contains(where: { $0.id == permission.id })
         else { return }
-        let key = "\(turnID)/\(permission.id)"
-        guard answered.insert(key).inserted else { return }
+        guard !isAnswerSent(permission, in: turnID) else { return }
+        answered[turnID, default: [:]][permission.id] = .now
         actionError = nil
         do {
             try await transport.answerPermission(permission.id, approved: approved, in: address(turnID))
         } catch {
-            answered.remove(key)
+            answered[turnID]?[permission.id] = nil
             actionError = error.localizedDescription
         }
+    }
+
+    /// Whether the user answered the request and no later replay showed it as still pending.
+    public func isAnswerSent(_ permission: NetworkTurnPermission, in turnID: String) -> Bool {
+        answered[turnID]?[permission.id] != nil
+    }
+
+    /// A lost connection can lose an answer without an error. A request that is still pending
+    /// in a replay from after the answer can be answered again: the Node ignores a second
+    /// answer to a request that is no longer pending.
+    private func offerPermissionsAgain(in turnID: String, answeredBefore replayStart: ContinuousClock.Instant) {
+        guard let sent = answered[turnID] else { return }
+        answered[turnID] = sent.filter { $0.value >= replayStart }
     }
 
     /// Stops following every Turn, for good. The Turns keep running on their Node.
@@ -311,7 +346,8 @@ public final class NetworkTimelineModel {
         let runner = runner
         tasks[turnID] = Task { [weak self] in
             let end = await runner.follow(
-                address, prompt: prompt, from: state, mayHaveStarted: mayHaveStarted
+                address, prompt: prompt, from: state, mayHaveStarted: mayHaveStarted,
+                onReplay: { [weak self] start in await self?.offerPermissionsAgain(in: turnID, answeredBefore: start) }
             ) { [weak self] state in
                 await self?.update(turnID, state)
             }

@@ -11,6 +11,15 @@ struct SnapshotScene {
 
     static let all: [SnapshotScene] = [
         SnapshotScene(name: "chat-running") { await chat(running) },
+        SnapshotScene(name: "chat-answer-sent") {
+            let model = NetworkTimelineModel(timelineID: timelineKey.objectID, transport: running)
+            await model.loadNewest()
+            while model.turns.last?.pendingPermissions.isEmpty != false { try? await Task.sleep(for: .milliseconds(10)) }
+            if let turn = model.turns.last, let permission = turn.pendingPermissions.first {
+                await model.answer(permission, in: turn.id, approved: true)
+            }
+            return await chat(running, model: model)
+        },
         SnapshotScene(name: "chat-outcomes", size: CGSize(width: 720, height: 900)) { await chat(outcomes) },
         SnapshotScene(name: "chat-empty") { await chat(FixtureNetworkTransport(objects: objects, page: .init(entries: []))) },
         SnapshotScene(name: "sidebar", size: CGSize(width: 280, height: 420)) {
@@ -108,11 +117,11 @@ struct SnapshotScene {
         return session
     }
 
-    private static func chat(_ transport: FixtureNetworkTransport) async -> AnyView {
+    private static func chat(_ transport: FixtureNetworkTransport, model: NetworkTimelineModel? = nil) async -> AnyView {
         AnyView(NetworkChatView(
             key: timelineKey,
             session: await Self.session(transport),
-            model: NetworkTimelineModel(timelineID: timelineKey.objectID, transport: transport)
+            model: model ?? NetworkTimelineModel(timelineID: timelineKey.objectID, transport: transport)
         ))
     }
 }

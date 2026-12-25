@@ -3,7 +3,8 @@ import YakamozNetwork
 
 /// The transcript and the composer of a selected network Timeline.
 ///
-/// The view owns no Turn: `model` comes from ``NetworkTimelineStore`` and outlives it.
+/// The view owns no Turn: `model` comes from ``NetworkTimelineStore`` and outlives it, so the
+/// draft is there too.
 struct NetworkChatView: View {
     let key: NetworkObjectKey
     let session: NetworkClientSession
@@ -13,7 +14,6 @@ struct NetworkChatView: View {
     @Environment(\.networkInspection) private var inspection
     @Environment(\.uiCoordinator) private var coordinator
     @SceneStorage("networkInspector.isOpen") private var isInspectorOpen = false
-    @State private var draft = ""
     @State private var composerFocusToken = 0
 
     private var timeline: NetworkTimelineRef? {
@@ -41,6 +41,7 @@ struct NetworkChatView: View {
     }
 
     var body: some View {
+        @Bindable var model = model
         VStack(spacing: 0) {
             if let reason = availability.reason {
                 NetworkNoticeBanner(text: reason)
@@ -56,7 +57,7 @@ struct NetworkChatView: View {
             content
             Divider()
             ComposerView(
-                text: $draft,
+                text: $model.draft,
                 isSending: runningTurn != nil,
                 isStopping: runningTurn?.isStopping == true,
                 onSend: send,
@@ -89,7 +90,7 @@ struct NetworkChatView: View {
         // Runs again when the Timeline or its Runtime comes back, which also finds a lost Turn.
         .task(id: availability) {
             session.openSession(key)
-            if availability.canReadHistory { await model.loadNewest() }
+            if availability.canReadHistory { await model.refresh() }
         }
     }
 
@@ -118,8 +119,7 @@ struct NetworkChatView: View {
     }
 
     private func send() {
-        guard availability == .ready, model.send(draft) else { return }
-        draft = ""
+        guard availability == .ready, model.sendDraft() else { return }
         composerFocusToken += 1
     }
 }

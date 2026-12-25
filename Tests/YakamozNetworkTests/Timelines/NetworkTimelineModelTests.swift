@@ -310,4 +310,149 @@ struct NetworkTimelineModelTests {
         await model.loadNewest()
         #expect(model.turns.map(\.startedAt) == [start])
     }
+
+    // MARK: - Reconnect
+
+    /// Sends a message and waits until its Turn asks for a permission.
+    private func requestPermission(in model: NetworkTimelineModel) async throws -> (turnID: String, permission: NetworkTurnPermission) {
+        model.send("hi")
+        let turnID = try #require(model.turns.last?.id)
+        try await transport.wait(for: .run(turnID, prompt: "hi"))
+        transport.emit(.init(sequence: 1, permissions: [.init(id: "1", toolCallID: "t", title: "Run", status: .pending)]), for: turnID)
+        try await eventually("the request") { model.turns.last?.pendingPermissions.count == 1 }
+        return try (turnID, #require(model.turns.last?.pendingPermissions.first))
+    }
+
+    private var answerCount: Int { transport.calls.count { $0 == .answer("1", approved: true) } }
+
+    @Test func `a permission that is still pending after a new attach can be answered again`() async throws {
+        let (turnID, permission) = try await requestPermission(in: model)
+        #expect(!model.isAnswerSent(permission, in: turnID))
+        await model.answer(permission, in: turnID, approved: true)
+        await model.answer(permission, in: turnID, approved: true)
+        #expect(answerCount == 1)
+        #expect(model.isAnswerSent(permission, in: turnID))
+
+        transport.loseObservation(of: turnID)
+        try await eventually("the active buttons") { !model.isAnswerSent(permission, in: turnID) }
+        await model.answer(permission, in: turnID, approved: true)
+        #expect(answerCount == 2)
+        #expect(model.isAnswerSent(permission, in: turnID))
+    }
+
+    @Test func `a permission that is still pending after a complete replay can be answered again`() async throws {
+        let model = NetworkTimelineModel(
+            timelineID: UUID(), transport: transport,
+            policy: .init(silence: .milliseconds(100), maximumAttempts: 2, retryDelay: .milliseconds(5))
+        )
+        let (turnID, permission) = try await requestPermission(in: model)
+        await model.answer(permission, in: turnID, approved: true)
+        try await eventually("the active buttons") { !model.isAnswerSent(permission, in: turnID) }
+        await model.answer(permission, in: turnID, approved: true)
+        #expect(answerCount == 2)
+        model.detach()
+    }
+
+    @Test func `a replay that started before the answer does not offer the permission again`() async throws {
+        let (turnID, permission) = try await requestPermission(in: model)
+        transport.holdsReplay = true
+        transport.loseObservation(of: turnID)
+        try await transport.wait(for: .replay(turnID, after: 1))
+        await model.answer(permission, in: turnID, approved: true)
+        transport.emit(.init(sequence: 2, text: .append("x")), for: turnID, loseLive: true)
+        transport.holdsReplay = false
+        try await eventually("the replay") { model.turns[0].segments == [.text("x")] }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(model.isAnswerSent(permission, in: turnID))
+    }
+
+    /// Loads two pages: `a` is the older one.
+    private func loadTwoPages() async {
+        transport.historyResults = [
+            .success(.init(entries: whole("b"), startCursor: "s", endCursor: "e", hasMore: true)),
+            .success(.init(entries: whole("a"), startCursor: "s0")),
+        ]
+        await model.loadNewest()
+        await model.loadOlder()
+    }
+
+    @Test func `a refresh keeps older pages and adds what happened in between`() async {
+        await model.refresh()
+        #expect(transport.calls == [.history(.newest)])
+        await loadTwoPages()
+        transport.historyResults = [
+            .success(.init(entries: whole("c"), startCursor: "s1", endCursor: "e1", hasMore: true)),
+            .success(.init(entries: whole("d"), startCursor: "s2", endCursor: "e2")),
+        ]
+        await model.refresh()
+        #expect(model.turns.map(\.id) == ["a", "b", "c", "d"])
+        // A second window on the same Timeline.
+        await model.refresh()
+        #expect(model.turns.map(\.id) == ["a", "b", "c", "d"])
+        #expect(transport.calls.suffix(3) == [.history(.after("e")), .history(.after("e1")), .history(.after("e2"))])
+    }
+
+    @Test func `a refresh with a stale cursor reads the newest page`() async {
+        await loadTwoPages()
+        transport.historyResults = [
+            .failure(NetworkCallError(reasonCode: "historyCursorInvalid")),
+            .success(.init(entries: whole("z"))),
+        ]
+        await model.refresh()
+        #expect(model.turns.map(\.id) == ["z"])
+        #expect(transport.calls.suffix(2) == [.history(.after("e")), .history(.newest)])
+        #expect(model.errorMessage == nil)
+    }
+
+    @Test func `a refresh follows a lost Turn again and keeps older pages`() async throws {
+        transport.historyResults = [
+            .success(.init(entries: whole("b") + [entry("other", .prompt("next"), running: true)], startCursor: "s", endCursor: "e", hasMore: true)),
+            .success(.init(entries: whole("a"))),
+        ]
+        await model.loadNewest()
+        await model.loadOlder()
+        try await transport.wait(for: .replay("other", after: 0))
+        let offline = NetworkCallError(reasonCode: "providerOffline")
+        transport.observeFailures = [offline, offline]
+        transport.loseObservation(of: "other")
+        try await eventually("the loss") { model.turns.last?.phase == .observationLost(offline) && !model.isLoadingHistory }
+        // Without a refresh, nothing attaches again.
+        #expect(!model.isBusy)
+
+        await model.refresh()
+        #expect(model.isBusy)
+        #expect(model.turns.map(\.id) == ["a", "b", "other"])
+        transport.emit(.init(sequence: 1, text: .append("hello")), for: "other")
+        try await eventually("the live text") { model.turns.last?.segments == [.text("hello")] }
+    }
+
+    @Test func `a refresh that fails keeps the history`() async {
+        await loadTwoPages()
+        transport.historyResults = [.failure(NetworkCallError(reasonCode: "callTimedOut"))]
+        await model.refresh()
+        #expect(model.turns.map(\.id) == ["a", "b"])
+        #expect(model.errorMessage != nil)
+    }
+
+    // MARK: - Draft
+
+    @Test func `each Timeline keeps its own draft`() {
+        let store = NetworkTimelineStore(transport: transport)
+        let (first, second) = (UUID(), UUID())
+        store.model(for: first).draft = "one"
+        store.model(for: second).draft = "two"
+        #expect(store.model(for: first).draft == "one")
+        #expect(store.model(for: second).draft == "two")
+    }
+
+    @Test func `only a sent draft is removed`() {
+        let tooLong = String(repeating: "a", count: 1401)
+        model.draft = tooLong
+        #expect(!model.sendDraft())
+        #expect(model.draft == tooLong)
+        model.draft = "hi"
+        #expect(model.sendDraft())
+        #expect(model.draft.isEmpty)
+        #expect(model.turns.map(\.prompt) == ["hi"])
+    }
 }
