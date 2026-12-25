@@ -20,11 +20,20 @@ public final class NetworkClientSession {
     /// Objects the user has opened, retained as last-known snapshots so a
     /// deadvertised entry can still render as offline/reconnectable until closed.
     public private(set) var openSessions: [NetworkObjectKey: DiscoveredNetworkObject]
-    /// The broker configuration currently in effect.
+    /// Every object that ``closeSession(_:)`` released, oldest first. Each window reads what is
+    /// new here and leaves such an object.
+    public private(set) var closedKeys: [NetworkObjectKey] = []
+    /// The broker configuration currently in effect. Every retry uses it.
     public private(set) var configuration: NetworkBrokerConfiguration
-    /// True when connection fields changed while the client was already enabled; the
-    /// edit is held until ``reconnect()`` so typing never churns the connection.
-    public private(set) var needsReconnect = false
+    /// The configuration of the settings pane. It is held here while the client is enabled,
+    /// so that typing never changes a connection or its retries.
+    private var edited: NetworkBrokerConfiguration
+    /// True while the edited configuration differs from the one in effect.
+    /// ``reconnect()`` applies it.
+    public var needsReconnect: Bool { edited != configuration }
+
+    /// The configuration of the last connection attempt.
+    private var attempted: NetworkBrokerConfiguration?
 
     private let transport: any GnosticClientTransport
     private let backoff: BackoffSchedule
@@ -46,6 +55,7 @@ public final class NetworkClientSession {
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.configuration = configuration
+        edited = configuration
         self.transport = transport
         self.backoff = backoff
         self.retryLimit = max(0, retryLimit)
@@ -64,6 +74,7 @@ public final class NetworkClientSession {
     public func start() async {
         guard !hasStarted else { return }
         hasStarted = true
+        configuration = edited
         let generation = generation
 
         let stream = await transport.events()
@@ -99,15 +110,16 @@ public final class NetworkClientSession {
 
     /// Applies a new configuration, connecting or disconnecting on an enable/disable edge.
     ///
-    /// While already enabled, field edits are held until the client is disabled and
-    /// re-enabled (or the app relaunches), which avoids reconnecting on every keystroke.
+    /// While already enabled, field edits are held until ``reconnect()`` or until the client is
+    /// disabled and re-enabled, which avoids reconnecting on every keystroke.
     public func update(configuration newValue: NetworkBrokerConfiguration) async {
-        guard newValue != configuration else { return }
+        guard newValue != edited else { return }
+        edited = newValue
         let wasEnabled = configuration.isEnabled
+        if wasEnabled, newValue.isEnabled { return }
         configuration = newValue
 
         guard newValue.isEnabled else {
-            needsReconnect = false
             state = .disabled
             if wasEnabled {
                 generation += 1
@@ -116,11 +128,6 @@ public final class NetworkClientSession {
             return
         }
 
-        guard !wasEnabled else {
-            needsReconnect = hasStarted
-            return
-        }
-        needsReconnect = false
         if hasStarted {
             await connectLoop(startAttempt: 0, generation: generation)
         } else {
@@ -137,11 +144,11 @@ public final class NetworkClientSession {
     /// effect, applying held field edits and retrying after a `.failed` state.
     public func reconnect() async {
         guard configuration.isEnabled else { return }
-        needsReconnect = false
         guard hasStarted else {
             await start()
             return
         }
+        configuration = edited
         generation += 1
         let generation = generation
         await transport.disconnect()
@@ -209,6 +216,7 @@ public final class NetworkClientSession {
     /// Releases an open session; a deadvertised object then leaves the browser.
     public func closeSession(_ key: NetworkObjectKey) {
         openSessions[key] = nil
+        closedKeys.append(key)
     }
 
     // MARK: - Event ingestion
@@ -220,6 +228,9 @@ public final class NetworkClientSession {
         switch event {
         case .catalogReset, .discovered, .deadvertised, .providerEvicted:
             catalog.apply(event)
+            if case let .discovered(object) = event, openSessions[object.key] != nil {
+                openSessions[object.key] = object
+            }
             moveOpenSessions()
         case let .connectionLost(reason):
             guard configuration.isEnabled, hasStarted, state.isOnline else { return }
@@ -241,6 +252,13 @@ public final class NetworkClientSession {
     ///     restarted broker must not end in ``NetworkConnectionState/failed(_:)``.
     private func connectLoop(startAttempt: Int, generation: Int, retriesForever: Bool = false) async {
         guard generation == self.generation else { return }
+        if let attempted, !attempted.isSameNetwork(as: configuration) {
+            // No Node of this network can bring them back. The catalog too, because a view can
+            // open an object again before the reset of the transport arrives.
+            openSessions = [:]
+            catalog.apply(.catalogReset)
+        }
+        attempted = configuration
         var attempt = startAttempt
         while configuration.isEnabled {
             guard generation == self.generation else { return }

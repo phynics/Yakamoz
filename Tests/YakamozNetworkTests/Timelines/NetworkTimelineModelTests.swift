@@ -73,7 +73,7 @@ struct NetworkTimelineModelTests {
         transport.runFailures = [offline, offline]
         transport.replayFailures = [offline, offline]
         model.send("hi")
-        try await eventually("the loss") { model.turns.first?.phase == .observationLost(offline) }
+        try await eventually("the loss") { model.turns.first?.phase == .observationLost(offline) && !model.isLoadingHistory }
         transport.historyResults = [.success(.init(entries: [
             entry("one", .prompt("hi")), entry("one", .answer("ok")), entry("one", .outcome(.completed)),
         ]))]
@@ -432,6 +432,246 @@ struct NetworkTimelineModelTests {
         await model.refresh()
         #expect(model.turns.map(\.id) == ["a", "b"])
         #expect(model.errorMessage != nil)
+    }
+
+    // MARK: - Stop before the Node admitted the Turn
+
+    private func model(silence: Duration = .seconds(60), retryDelay: Duration) -> NetworkTimelineModel {
+        NetworkTimelineModel(
+            timelineID: UUID(), transport: transport,
+            policy: .init(silence: silence, maximumAttempts: 5, retryDelay: retryDelay), makeTurnID: { "one" }
+        )
+    }
+
+    private func isRefused(_ turn: NetworkTranscriptTurn?) -> Bool {
+        if case .refused = turn?.phase { true } else { false }
+    }
+
+    @Test func `a stop that came too early takes effect when the Node admits the Turn`() async throws {
+        transport.cancelResult = .success(false)
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        await model.cancel("one")
+        #expect(model.errorMessage?.contains("already ended") == false)
+        #expect(model.turns[0].activity == "Waiting to stop…")
+        transport.cancelResult = .success(true)
+        try await eventually("the accepted stop") { model.turns[0].isStopping }
+        #expect(model.errorMessage == nil)
+        let count = transport.calls.count { $0 == .cancel("one") }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(transport.calls.count { $0 == .cancel("one") } == count)
+        transport.emit(.init(sequence: 1, outcome: .cancelled), for: "one")
+        try await eventually("the end") { model.turns[0].phase == .ended(.cancelled) }
+    }
+
+    @Test func `a stopped message that the Node never got is not sent again`() async throws {
+        let model = model(silence: .milliseconds(200), retryDelay: .milliseconds(20))
+        transport.cancelResult = .success(false)
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        await model.cancel("one")
+        try await eventually("the end of the wait") { !model.isBusy }
+        #expect(transport.runCount("one") == 1)
+        #expect(isRefused(model.turns[0]))
+        #expect(model.turns[0].notice?.action == .tryAgain)
+        #expect(model.errorMessage == nil)
+        // The user wants it after all, so the old stop must not stop it.
+        let cancels = transport.calls.count { $0 == .cancel("one") }
+        model.retry("one")
+        try await eventually("the second run") { transport.runCount("one") >= 2 }
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(transport.calls.count { $0 == .cancel("one") } == cancels)
+        #expect(model.turns[0].activity == "Working…")
+        model.detach()
+    }
+
+    @Test func `a message that was stopped before it was sent is never sent`() async throws {
+        let model = model(retryDelay: .milliseconds(200))
+        transport.cancelResult = .failure(.init(reasonCode: "notConnected"))
+        transport.observeFailures = [NetworkCallError(reasonCode: "notConnected")]
+        model.send("hi")
+        try await transport.wait(for: .observe("one"))
+        await model.cancel("one")
+        try await eventually("the end or the run") { !model.isBusy || transport.runCount("one") > 0 }
+        #expect(transport.runCount("one") == 0)
+        #expect(isRefused(model.turns[0]))
+        model.detach()
+    }
+
+    @Test func `a lost start is not repeated after a stop, but its Turn is still found and stopped`() async throws {
+        let model = model(retryDelay: .milliseconds(100))
+        transport.cancelResult = .success(false)
+        transport.runFailures = [NetworkCallError(reasonCode: "callTimedOut")]
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        await model.cancel("one")
+        try await eventually("the second attach") { transport.calls.count { $0 == .observe("one") } == 2 }
+        transport.cancelResult = .success(true)
+        try await eventually("the accepted stop") { model.turns[0].isStopping }
+        #expect(transport.runCount("one") == 1)
+        transport.emit(.init(sequence: 1, outcome: .cancelled), for: "one")
+        try await eventually("the end") { model.turns[0].phase == .ended(.cancelled) }
+    }
+
+    @Test func `a lost start is not repeated after the Node accepted a stop`() async throws {
+        let model = model(silence: .milliseconds(60), retryDelay: .milliseconds(20))
+        transport.runFailures = [NetworkCallError(reasonCode: "callTimedOut")]
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        await model.cancel("one")
+        #expect(model.turns[0].isStopping)
+        // The Node says nothing more, for example because it restarted.
+        try await eventually("the end of the wait") { !model.isBusy }
+        #expect(transport.runCount("one") == 1)
+        guard case .observationLost = model.turns[0].phase else {
+            Issue.record("\(model.turns[0].phase)")
+            return
+        }
+        // To look for it again is not to send it again.
+        model.retry("one")
+        try await eventually("the end of the second wait") { !model.isBusy }
+        #expect(transport.runCount("one") == 1)
+        model.detach()
+    }
+
+    @Test func `a Turn that the Node admits long after a stop is stopped too`() async throws {
+        let model = model(silence: .milliseconds(100), retryDelay: .milliseconds(20))
+        transport.cancelResult = .success(false)
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        await model.cancel("one")
+        try await eventually("the end of the wait") { !model.isBusy }
+        #expect(isRefused(model.turns[0]))
+        // No refresh from outside: the Timeline stays open and its Node stays available.
+        transport.historyResults = [.success(.init(entries: [entry("one", .prompt("hi")), entry("one", .outcome(.cancelled))], endCursor: "e"))]
+        transport.cancelResult = .success(true)
+        try await eventually("the stop of the late Turn") { model.turns[0].phase == .ended(.cancelled) }
+        #expect(transport.runCount("one") == 1)
+        let cancels = transport.calls.count { $0 == .cancel("one") }
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(transport.calls.count { $0 == .cancel("one") } == cancels)
+        model.detach()
+    }
+
+    @Test func `the answer to an old stop says nothing about a new try`() async throws {
+        transport.runFailures = [NetworkCallError(reasonCode: "timelineBusy", isRetryable: true)]
+        transport.holdsReplay = true
+        transport.holdsCancel = true
+        transport.cancelResult = .success(false)
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        let stop = Task { await model.cancel("one") }
+        try await transport.wait(for: .cancel("one"))
+        transport.holdsReplay = false
+        try await eventually("the refusal") { isRefused(model.turns[0]) }
+        model.retry("one")
+        try await eventually("the second run") { transport.runCount("one") == 2 }
+        transport.holdsCancel = false
+        await stop.value
+        #expect(model.errorMessage == nil)
+        #expect(model.turns[0].activity == "Working…")
+        model.detach()
+    }
+
+    @Test func `a stopped Turn that history shows as running later is stopped then`() async throws {
+        let model = model(silence: .milliseconds(100), retryDelay: .milliseconds(20))
+        transport.cancelResult = .success(false)
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        await model.cancel("one")
+        try await eventually("the end of the wait") { !model.isBusy }
+        transport.cancelResult = .success(true)
+        transport.historyResults = [.success(.init(entries: [entry("one", .prompt("hi"), running: true)], endCursor: "e"))]
+        await model.refresh()
+        try await eventually("the accepted stop") { model.turns[0].isStopping }
+        #expect(transport.runCount("one") == 1)
+        model.detach()
+    }
+
+    @Test func `says that the Turn already ended only when it did`() async throws {
+        transport.cancelResult = .success(false)
+        transport.holdsCancel = true
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        let stop = Task { await model.cancel("one") }
+        try await transport.wait(for: .cancel("one"))
+        transport.emit(.init(sequence: 1, outcome: .completed), for: "one")
+        try await eventually("the end") { !model.isBusy }
+        transport.holdsCancel = false
+        await stop.value
+        #expect(model.errorMessage == "The Turn had already ended.")
+    }
+
+    // MARK: - Incomplete history
+
+    @Test func `a Turn whose end did not load is not running and can be loaded`() async throws {
+        transport.historyResults = [.success(.init(entries: whole("a"), endCursor: "e"))]
+        await model.loadNewest()
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        transport.historyResults = [
+            .success(.init(entries: [entry("other", .prompt("long")), entry("other", .answer("part "))], endCursor: "e1", hasMore: true)),
+            .failure(NetworkCallError(reasonCode: "callTimedOut")),
+        ]
+        transport.emit(.init(sequence: 1, outcome: .completed), for: "one")
+        try await eventually("the failed read") { model.errorMessage != nil && !model.isLoadingHistory }
+        #expect(!model.isBusy)
+        #expect(model.turns.map(\.id) == ["a", "other", "one"])
+        #expect(!model.turns.contains { $0.phase == .running })
+        #expect(model.turns[1].notice != nil)
+
+        transport.historyResults = [.success(.init(
+            entries: [entry("other", .answer("two")), entry("other", .outcome(.completed))] + whole("one"), endCursor: "e2"
+        ))]
+        await model.loadLater()
+        #expect(transport.calls.last == .history(.after("e1")))
+        #expect(model.turns.map(\.phase) == [.ended(.completed), .ended(.completed), .ended(.completed)])
+        #expect(model.turns[1].segments == [.text("part two")])
+        #expect(model.errorMessage == nil)
+    }
+
+    // MARK: - Order of refused Turns
+
+    /// - Parameter skew: How far the clock of the Node is ahead.
+    @Test(arguments: [0, 3600, -3600])
+    func `a refused Turn stays before the Turns that were sent later`(skew: TimeInterval) async throws {
+        func past(_ id: String) -> [NetworkHistoryEntry] {
+            whole(id).map { .init(clientTurnID: id, content: $0.content, timestamp: .now + skew) }
+        }
+        transport.historyResults = [.success(.init(entries: past("first"), endCursor: "e"))]
+        await model.loadNewest()
+        let other = past("other")
+        transport.runFailures = [NetworkCallError(reasonCode: "timelineBusy", isRetryable: true)]
+        model.send("A")
+        try await eventually("the refusal") { isRefused(model.turns.last) }
+        #expect(model.turns.map(\.id) == ["first", "one"])
+        try await finishTurn("two", prompt: "B", page: .init(entries: other + past("two"), endCursor: "e1"))
+        // Only a clock that is ahead puts the Turn of the other client after the refused one.
+        #expect(model.turns.map(\.id) == (skew > 0 ? ["first", "one", "other", "two"] : ["first", "other", "one", "two"]))
+
+        // A Turn that is sent again is the newest one, and the transcript shows it.
+        #expect(model.sendCount == 2)
+        model.retry("one")
+        #expect(model.turns.last?.id == "one")
+        #expect(model.sendCount == 3)
+    }
+
+    @Test func `a refused Turn keeps its place when an older one is sent again`() async throws {
+        let busy = NetworkCallError(reasonCode: "timelineBusy", isRetryable: true)
+        transport.historyResults = [.success(.init(entries: whole("first"), endCursor: "e"))]
+        await model.loadNewest()
+        transport.runFailures = [busy, busy]
+        model.send("A")
+        try await eventually("the first refusal") { isRefused(model.turns.last) }
+        model.send("B")
+        try await eventually("the second refusal") { model.turns.count == 3 && isRefused(model.turns.last) }
+        model.retry("one")
+        #expect(model.turns.map(\.id) == ["first", "two", "one"])
+        try await eventually("the second run") { transport.runCount("one") == 2 }
+        transport.historyResults = [.success(.init(entries: whole("one"), endCursor: "e1"))]
+        transport.emit(.init(sequence: 1, outcome: .completed), for: "one")
+        try await eventually("history") { model.history.turns.count == 2 }
+        #expect(model.turns.map(\.id) == ["first", "two", "one"])
     }
 
     // MARK: - Draft

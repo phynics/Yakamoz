@@ -415,4 +415,20 @@ struct LiveGnosticClientTransportMappingTests {
             try await transport.attachWorkspace(workspaceID: UUID(), to: UUID(), approved: false)
         }
     }
+
+    @Test(arguments: [true, false])
+    func `a Workspace says whether its tool list is complete`(isComplete: Bool) throws {
+        let id = UUID()
+        let mapped = LiveGnosticClientTransport.map(entry(
+            objectType: GnosticObjectType.workspace, objectID: id,
+            workspace: NetworkWorkspaceDescriptor(
+                id: id, uri: "file:///remote/project", isAvailable: true, tools: [], toolsComplete: isComplete
+            )
+        ))
+        guard case let .workspace(workspace) = mapped else {
+            Issue.record("expected a workspace, got \(String(describing: mapped))")
+            return
+        }
+        #expect(workspace.toolsComplete == isComplete)
+    }
 }

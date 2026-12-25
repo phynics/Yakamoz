@@ -16,6 +16,7 @@ struct NetworkTurnDisplayTests {
         #expect(notice(.refused(busy))?.action == .tryAgain)
         #expect(notice(.refused(conflict))?.action == nil)
         #expect(notice(.observationLost(busy))?.action == .checkAgain)
+        #expect(notice(.endNotLoaded)?.action == .loadRest)
         // The Runtime can have done the work, so a resend could do it twice.
         #expect(notice(.ended(.insertionUnknown))?.action == nil)
     }

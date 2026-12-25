@@ -172,18 +172,15 @@ struct NetworkWorkspaceDetailView: View {
             }
 
             GroupBox("Tools") {
-                if workspace.toolNames.isEmpty {
-                    Text("No tools advertised.")
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(workspace.toolNames, id: \.self) { name in
-                            Label(name, systemImage: "wrench.and.screwdriver")
-                        }
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(workspace.toolNames, id: \.self) { name in
+                        Label(name, systemImage: "wrench.and.screwdriver")
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if let note = workspace.toolsNote {
+                        Text(note).foregroundStyle(.secondary)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             GroupBox("Attached To") {

@@ -466,4 +466,139 @@ struct NetworkClientSessionTests {
         await session.ingest(.discovered(.runtime(TestEntities.runtime(key: TestEntities.key(UUID()), name: "New"))))
         #expect(session.usableRuntimes.map(\.name) == ["New"])
     }
+
+    @Test func `an offline Timeline keeps the last title that its Node advertised`() async {
+        let session = makeSession(transport: FakeGnosticTransport())
+        await session.start()
+        let key = TestEntities.key(UUID())
+        await session.ingest(.discovered(.timeline(TestEntities.timeline(key: key, title: "Draft"))))
+        session.openSession(key)
+        await session.ingest(.discovered(.timeline(TestEntities.timeline(key: key, title: "Release plan"))))
+        await session.ingest(.deadvertised(key))
+        #expect(session.object(for: key)?.sortName == "Release plan")
+    }
+
+    // MARK: - Held edits
+
+    private func makeConfiguration(host: String) -> NetworkBrokerConfiguration {
+        var configuration = makeConfiguration()
+        configuration.host = host
+        return configuration
+    }
+
+    @Test func `a retry uses the settings of its connection and not a half-typed edit`() async {
+        let transport = FakeGnosticTransport()
+        await transport.failNextConnects(1)
+        let hook = MidSleepAction()
+        let session = makeSession(transport: transport, sleep: hook.sleeper)
+        hook.action = { [weak session] in await session?.update(configuration: self.makeConfiguration(host: "10.0")) }
+
+        await session.start()
+
+        #expect(session.state == .online)
+        #expect(await transport.connectCount == 2)
+        #expect(await transport.lastConfiguration?.host == "127.0.0.1")
+        #expect(session.configuration.host == "127.0.0.1")
+        #expect(session.needsReconnect)
+
+        await session.update(configuration: makeConfiguration(host: "10.0.0.2"))
+        await session.reconnect()
+        #expect(await transport.lastConfiguration?.host == "10.0.0.2")
+        #expect(!session.needsReconnect)
+    }
+
+    @Test func `an edit that is taken back needs no reconnect`() async {
+        let session = makeSession(transport: FakeGnosticTransport())
+        await session.start()
+        await session.update(configuration: makeConfiguration(host: "10.0.0.2"))
+        #expect(session.needsReconnect)
+        await session.update(configuration: makeConfiguration())
+        #expect(!session.needsReconnect)
+    }
+
+    @Test func `a held edit applies when the session starts again`() async {
+        let transport = FakeGnosticTransport()
+        let session = makeSession(transport: transport)
+        await session.start()
+        await session.update(configuration: makeConfiguration(host: "10.0.0.2"))
+        await session.stop()
+        await session.start()
+        #expect(await transport.lastConfiguration?.host == "10.0.0.2")
+        #expect(!session.needsReconnect)
+    }
+
+    // MARK: - Another network
+
+    /// Opens a Runtime, edits the settings, and connects again.
+    private func openObjects(after edit: (inout NetworkBrokerConfiguration) -> Void) async -> Int {
+        let session = makeSession(transport: FakeGnosticTransport())
+        await session.start()
+        let key = TestEntities.key(UUID())
+        await session.ingest(.discovered(.runtime(TestEntities.runtime(key: key, name: "Ada"))))
+        session.openSession(key)
+        var configuration = makeConfiguration()
+        edit(&configuration)
+        await session.update(configuration: configuration)
+        #expect(session.openSessions.count == 1)
+        await session.reconnect()
+        // What a view does when the connection state changes.
+        session.openSession(key)
+        return session.openSessions.count
+    }
+
+    @Test func `another broker or namespace drops the open objects of the old network`() async {
+        #expect(await openObjects { $0.host = "10.0.0.2" } == 0)
+        #expect(await openObjects { $0.port = 1884 } == 0)
+        #expect(await openObjects { $0.namespace = "team" } == 0)
+    }
+
+    @Test func `the same network keeps the open objects`() async {
+        #expect(await openObjects { _ in } == 1)
+        #expect(await openObjects { $0.username = "operator" } == 1)
+    }
+
+    @Test func `the open objects survive a broker that was typed and taken back while off`() async {
+        let session = makeSession(transport: FakeGnosticTransport())
+        await session.start()
+        let key = TestEntities.key(UUID())
+        await session.ingest(.discovered(.runtime(TestEntities.runtime(key: key, name: "Ada"))))
+        session.openSession(key)
+        var off = makeConfiguration(enabled: false)
+        off.host = "10"
+        await session.update(configuration: off)
+        await session.update(configuration: makeConfiguration())
+        #expect(session.state == .online)
+        #expect(session.openSessions.count == 1)
+    }
+
+    // MARK: - Close with more than one window
+
+    @Test func `Close reaches every window that shows the Timeline`() async {
+        let session = makeSession(transport: FakeGnosticTransport())
+        await session.start()
+        let id = UUID()
+        let (old, new) = (TestEntities.key(id, provider: "before"), TestEntities.key(id, provider: "after"))
+        await session.ingest(.discovered(.timeline(TestEntities.timeline(key: old, title: "Chat"))))
+        session.openSession(old)
+        // A restarted Node is not a Close.
+        await session.ingest(.providerEvicted(providerID: "before"))
+        await session.ingest(.discovered(.timeline(TestEntities.timeline(key: new, title: "Chat"))))
+        #expect(session.closedKeys.isEmpty)
+
+        session.closeSession(new)
+
+        #expect(NetworkSidebarSelection.timeline(new).isClosed(by: session.closedKeys))
+        #expect(!NetworkSidebarSelection.timeline(TestEntities.key(UUID())).isClosed(by: session.closedKeys))
+    }
+
+    @Test func `a window leaves a Timeline under each provider, but only the closed Runtime`() {
+        let id = UUID()
+        let closed = [TestEntities.key(id, provider: "a")]
+        let other = TestEntities.key(id, provider: "b")
+        // The windows share one model for each Timeline ID.
+        #expect(NetworkSidebarSelection.timeline(other).isClosed(by: closed))
+        #expect(!NetworkSidebarSelection.runtime(other).isClosed(by: closed))
+        #expect(!NetworkSidebarSelection.workspace(other).isClosed(by: closed))
+        #expect(NetworkSidebarSelection.runtime(closed[0]).isClosed(by: closed))
+    }
 }

@@ -13,6 +13,15 @@ public enum NetworkSidebarSelection: Hashable, Sendable {
             value
         }
     }
+
+    /// Whether Close was chosen for the object that a window with this selection shows.
+    ///
+    /// A Timeline matches by its ID alone, because its windows share one model whichever
+    /// provider offers it.
+    public func isClosed(by keys: some Sequence<NetworkObjectKey>) -> Bool {
+        if case let .timeline(key) = self { return keys.contains { $0.objectID == key.objectID } }
+        return keys.contains(key)
+    }
 }
 
 /// One Timeline in the sidebar. The Runtime is an attribute of it.

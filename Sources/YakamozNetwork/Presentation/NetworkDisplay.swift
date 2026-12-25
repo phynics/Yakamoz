@@ -146,6 +146,16 @@ public extension NetworkWorkspaceRef {
         if let host = components.host, !host.isEmpty { return host }
         return uri
     }
+
+    /// What to show after the tool names, or `nil` when they are the complete list.
+    var toolsNote: String? {
+        switch (toolNames.isEmpty, toolsComplete) {
+        case (false, true): nil
+        case (false, false): "More tools are not listed."
+        case (true, true): "No tools advertised."
+        case (true, false): "The advertisement of this Workspace does not list its tools."
+        }
+    }
 }
 
 public extension NetworkWorkspaceTrustLevel {

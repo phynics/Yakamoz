@@ -312,6 +312,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
                 reported: descriptor?.effectiveStatus.rawValue ?? entry.effectiveStatus?.rawValue
             ),
             toolNames: descriptor?.tools.map(\.name) ?? [],
+            toolsComplete: descriptor?.toolsComplete ?? true,
             provenance: NetworkProvenance(providerID: entry.providerID),
             compatibility: compatibility(for: entry)
         )

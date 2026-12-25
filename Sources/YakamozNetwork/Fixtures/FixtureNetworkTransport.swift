@@ -9,6 +9,10 @@ public final class FixtureNetworkTransport: GnosticClientTransport, NetworkTurnT
     public let page: NetworkHistoryPage
     /// The updates of the Turn that `page` shows as running.
     public let runningUpdates: [NetworkTurnUpdate]
+    /// Set it to `false` for a Node that is slow to create a Timeline.
+    public var answersCreate = true
+    /// `nil` for a Node that is slow to answer.
+    public var projectRoots: Result<[String], NetworkCallError>? = .success(["/Users/me/projects"])
     public nonisolated let maximumPromptBytes = 1400
 
     public init(objects: [DiscoveredNetworkObject], page: NetworkHistoryPage, runningUpdates: [NetworkTurnUpdate] = []) {
@@ -41,8 +45,12 @@ public final class FixtureNetworkTransport: GnosticClientTransport, NetworkTurnT
     public func cancelTurn(_: NetworkTurnAddress) async throws -> Bool { throw refusal }
     public func answerPermission(_: String, approved _: Bool, in _: NetworkTurnAddress) async throws {}
 
-    public func projectRoots(runtimeInstanceID _: UUID) async throws -> [String] { ["/Users/me/projects"] }
+    public func projectRoots(runtimeInstanceID _: UUID) async throws -> [String] {
+        while projectRoots == nil { try await Task.sleep(for: .seconds(3600)) }
+        return try projectRoots?.get() ?? []
+    }
     public func createTimeline(title _: String, runtimeInstanceID _: UUID, projectPath _: String?) async throws -> UUID {
+        if !answersCreate { try await Task.sleep(for: .seconds(3600)) }
         throw NetworkCallError(reasonCode: "callTimedOut", isRetryable: true)
     }
     public func renameTimeline(_: UUID, to _: String) async throws { throw refusal }

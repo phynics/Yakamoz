@@ -88,6 +88,11 @@ public struct NetworkBrokerConfiguration: Sendable, Equatable {
         self.isEnabled = isEnabled
     }
 
+    /// Whether both configurations reach the same objects. The login does not matter.
+    func isSameNetwork(as other: NetworkBrokerConfiguration) -> Bool {
+        (host, port, namespace) == (other.host, other.port, other.namespace)
+    }
+
     private static func normalized(_ value: String?) -> String? {
         guard let value, !value.isEmpty else { return nil }
         return value

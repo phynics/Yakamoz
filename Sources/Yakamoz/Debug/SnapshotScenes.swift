@@ -27,7 +27,7 @@ struct SnapshotScene {
             let session = await Self.session(running)
             return AnyView(List { NetworkSidebarSection(
                 session: session, timelines: NetworkTimelineStore(transport: running),
-                dialogs: NetworkTimelineDialogs(), selection: .constant(nil)
+                dialogs: NetworkTimelineDialogs()
             ) }.listStyle(.sidebar))
         },
         SnapshotScene(name: "welcome", size: CGSize(width: 640, height: 420)) {
@@ -42,20 +42,47 @@ struct SnapshotScene {
                 actions: running
             ))
         },
+        SnapshotScene(name: "workspace-unavailable", size: CGSize(width: 320, height: 120)) {
+            let timeline = NetworkTimelineRef(
+                key: timelineKey, title: "Fix the build", isArchived: false, isPrivate: false,
+                runtimeInstanceID: runtimeID, attachedWorkspaceIDs: [runtimeID],
+                provenance: .init(providerID: provider), compatibility: compatible
+            )
+            let transport = FixtureNetworkTransport(objects: [.timeline(timeline)], page: .init(entries: []))
+            return AnyView(NetworkWorkspaceMenu(
+                timelineKey: timelineKey, session: await Self.session(transport),
+                controller: NetworkWorkspaceController(transport: transport)
+            ).padding())
+        },
         SnapshotScene(name: "new-timeline", size: CGSize(width: 420, height: 320)) {
-            let form = NewTimelineForm(actions: running)
-            form.title = "Fix the build"
-            await form.selectRuntime(runtimeID)
-            let runtimes = objects.compactMap { if case let .runtime(runtime) = $0 { runtime } else { nil } }
-            return AnyView(NewTimelineSheet(form: form, runtimes: runtimes, onCreate: { _ in }))
+            await newTimeline(running)
         },
         SnapshotScene(name: "new-timeline-unconfirmed", size: CGSize(width: 420, height: 400)) {
-            let form = NewTimelineForm(actions: running)
-            form.title = "Fix the build"
-            await form.selectRuntime(runtimeID)
-            _ = await form.create()
-            let runtimes = objects.compactMap { if case let .runtime(runtime) = $0 { runtime } else { nil } }
-            return AnyView(NewTimelineSheet(form: form, runtimes: runtimes, onCreate: { _ in }))
+            await newTimeline(running) { _ = await $0.create() }
+        },
+        SnapshotScene(name: "new-timeline-creating", size: CGSize(width: 420, height: 400)) {
+            let transport = FixtureNetworkTransport(objects: objects, page: .init(entries: []))
+            transport.answersCreate = false
+            return await newTimeline(transport) { form in
+                Task { await form.create() }
+                while !form.isCreating { await Task.yield() }
+            }
+        },
+        SnapshotScene(name: "workspace-tools-cut", size: CGSize(width: 640, height: 480)) {
+            await workspace(toolNames: ["Read file", "Search"])
+        },
+        SnapshotScene(name: "workspace-tools-unlisted", size: CGSize(width: 640, height: 480)) {
+            await workspace(toolNames: [])
+        },
+        SnapshotScene(name: "new-timeline-loading-folders", size: CGSize(width: 420, height: 320)) {
+            let transport = FixtureNetworkTransport(objects: objects, page: .init(entries: []))
+            transport.projectRoots = nil
+            return await newTimeline(transport)
+        },
+        SnapshotScene(name: "new-timeline-folders-failed", size: CGSize(width: 420, height: 400)) {
+            let transport = FixtureNetworkTransport(objects: objects, page: .init(entries: []))
+            transport.projectRoots = .failure(NetworkCallError(reasonCode: "callTimedOut", isRetryable: true))
+            return await newTimeline(transport)
         },
         SnapshotScene(name: "inspector", size: CGSize(width: 360, height: 640)) {
             AnyView(NetworkInspectorView(timelineID: timelineKey.objectID, isOnline: true, transport: running))
@@ -114,7 +141,8 @@ struct SnapshotScene {
         page: .init(entries: [
             ("cancelled", NetworkTurnOutcome.cancelled), ("ended", .endedUnspecified), ("unknown", .insertionUnknown),
             ("unavailable", .unavailable), ("failed", .failed(reasonCode: nil, message: nil)),
-        ].flatMap { id, outcome in [entry(id, .prompt("Turn: \(id)")), entry(id, .outcome(outcome))] })
+        ].flatMap { id, outcome in [entry(id, .prompt("Turn: \(id)")), entry(id, .outcome(outcome))] }
+            + [entry("cut", .prompt("Turn: end not loaded")), entry("cut", .answer("The first part"))])
     )
 
     /// The view must load none of these images.
@@ -136,6 +164,22 @@ struct SnapshotScene {
         ])
     )
 
+    private static func newTimeline(
+        _ transport: FixtureNetworkTransport, then act: (NewTimelineForm) async -> Void = { _ in }
+    ) async -> AnyView {
+        let form = NewTimelineForm(actions: transport)
+        form.title = "Fix the build"
+        let select = Task { await form.selectRuntime(runtimeID) }
+        if transport.projectRoots == nil {
+            while form.folders != .loading { await Task.yield() }
+        } else {
+            await select.value
+        }
+        await act(form)
+        let runtimes = objects.compactMap { if case let .runtime(runtime) = $0 { runtime } else { nil } }
+        return AnyView(NewTimelineSheet(form: form, runtimes: runtimes, onCreate: { _ in }))
+    }
+
     private static func session(_ transport: FixtureNetworkTransport) async -> NetworkClientSession {
         let session = NetworkClientSession(
             configuration: .init(host: "fixture", port: 1883, namespace: "fixture", identity: "fixture", isEnabled: true),
@@ -143,6 +187,20 @@ struct SnapshotScene {
         )
         await session.start()
         return session
+    }
+
+    /// A Workspace whose advertisement does not hold every tool.
+    private static func workspace(toolNames: [String]) async -> AnyView {
+        let workspace = NetworkWorkspaceRef(
+            key: .init(objectID: UUID(uuidString: "00000000-0000-4000-8000-0000000000C1")!, providerID: provider),
+            uri: "file:///Users/me/projects/app", trustLevel: .restricted, status: .active, effectiveStatus: .available,
+            toolNames: toolNames, toolsComplete: false,
+            provenance: .init(providerID: provider), compatibility: compatible
+        )
+        let session = await Self.session(FixtureNetworkTransport(objects: [.workspace(workspace)], page: .init(entries: [])))
+        return AnyView(NetworkWorkspaceDetailView(key: workspace.key, session: session, onOpenTimeline: { _ in })
+            // Its scroll view has no size of its own, and the window would shrink.
+            .frame(width: 640, height: 480))
     }
 
     private static func chat(_ transport: FixtureNetworkTransport, model: NetworkTimelineModel? = nil) async -> AnyView {

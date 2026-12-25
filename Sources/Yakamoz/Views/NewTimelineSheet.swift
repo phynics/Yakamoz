@@ -19,9 +19,24 @@ struct NewTimelineSheet: View {
                 if form.runtimeID == nil { Text("Choose…").tag(UUID?.none) }
                 ForEach(runtimes) { Text($0.name).tag(Optional($0.key.objectID)) }
             }
-            if form.allowedFolders.isEmpty {
+            switch form.folders {
+            case .loading:
+                LabeledContent("Project") {
+                    HStack {
+                        ProgressView().controlSize(.small)
+                        Text("Loading folders…")
+                    }
+                }
+                Button("Use a Scratch Folder") { form.useScratchFolder() }
+            case let .failed(reason):
                 LabeledContent("Project", value: "Scratch folder")
-            } else {
+                Label("The project folders did not load. \(reason)", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+                Button("Load Folders Again") { Task { await form.retryFolders() } }
+                    .disabled(form.isCreating)
+            case .loaded([]):
+                LabeledContent("Project", value: "Scratch folder")
+            case .loaded:
                 TextField("Project", text: $form.folder, prompt: Text("Scratch folder"))
                 Menu("Allowed Folders") {
                     ForEach(form.allowedFolders, id: \.self) { folder in
@@ -38,11 +53,23 @@ struct NewTimelineSheet: View {
             if let warning = form.duplicateWarning {
                 Label(warning, systemImage: "doc.on.doc").foregroundStyle(.orange)
             }
+            if form.isCreating {
+                Label {
+                    Text("Creating the Timeline… If you cancel now, it can still appear in the sidebar.")
+                } icon: {
+                    ProgressView().controlSize(.small)
+                }
+            }
         }
         .formStyle(.grouped)
         .frame(width: 420)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") {
+                    form.cancel()
+                    dismiss()
+                }
+            }
             ToolbarItem(placement: .confirmationAction) {
                 Button(form.duplicateWarning == nil ? "Create" : "Create Again") {
                     Task {
