@@ -11,9 +11,23 @@ struct NewTimelineFormTests {
         var refusal: NetworkCallError?
         private(set) var created: [(title: String, runtime: UUID, path: String?)] = []
         let newID = UUID()
+        var folderError: NetworkCallError?
+        /// While `true`, each call waits. Set it to `false` to let the calls answer.
+        var isHeld = false
+        private(set) var waiting = 0
 
-        func projectRoots(runtimeInstanceID _: UUID) async throws -> [String] { folders }
+        private func hold() async {
+            waiting += 1
+            while isHeld { await Task.yield() }
+        }
+
+        func projectRoots(runtimeInstanceID _: UUID) async throws -> [String] {
+            let answer = folderError.map { Result<[String], any Error>.failure($0) } ?? .success(folders)
+            await hold()
+            return try answer.get()
+        }
         func createTimeline(title: String, runtimeInstanceID: UUID, projectPath: String?) async throws -> UUID {
+            await hold()
             if let refusal { throw refusal }
             created.append((title, runtimeInstanceID, projectPath))
             return newID
@@ -93,5 +107,21 @@ struct NewTimelineFormTests {
         #expect(await form.create() == nil)
         #expect(form.errorMessage != nil)
         #expect(form.duplicateWarning == nil)
+    }
+
+    // MARK: - Issue #68, app-cancel-create-still-opens
+
+    @Test func `a Timeline that is created after Cancel is not returned`() async throws {
+        let form = NewTimelineForm(actions: actions)
+        form.title = "Chat"
+        await form.selectRuntime(runtime)
+        actions.isHeld = true
+        let create = Task { await form.create() }
+        try await eventually("the create call") { form.isCreating && actions.waiting == 2 }
+        form.cancel()
+        actions.isHeld = false
+        #expect(await create.value == nil)
+        // The Node made it all the same.
+        #expect(actions.created.map(\.title) == ["Chat"])
     }
 }

@@ -38,11 +38,23 @@ struct NewTimelineSheet: View {
             if let warning = form.duplicateWarning {
                 Label(warning, systemImage: "doc.on.doc").foregroundStyle(.orange)
             }
+            if form.isCreating {
+                Label {
+                    Text("Creating the Timeline… If you cancel now, it can still appear in the sidebar.")
+                } icon: {
+                    ProgressView().controlSize(.small)
+                }
+            }
         }
         .formStyle(.grouped)
         .frame(width: 420)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") {
+                    form.cancel()
+                    dismiss()
+                }
+            }
             ToolbarItem(placement: .confirmationAction) {
                 Button(form.duplicateWarning == nil ? "Create" : "Create Again") {
                     Task {

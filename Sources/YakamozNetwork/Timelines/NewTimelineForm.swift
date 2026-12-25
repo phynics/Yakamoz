@@ -18,6 +18,8 @@ public final class NewTimelineForm {
     /// nothing about the first try.
     public private(set) var duplicateWarning: String?
 
+    private var isCancelled = false
+
     private let actions: any NetworkTimelineActions
 
     public init(actions: any NetworkTimelineActions) {
@@ -39,7 +41,11 @@ public final class NewTimelineForm {
         allowedFolders = folders
     }
 
-    /// Returns the ID of the new Timeline, or `nil` after a refusal.
+    /// Call it when the user closes the sheet. A Create that runs cannot be taken back from
+    /// the Node, but ``create()`` does not return its Timeline any more.
+    public func cancel() { isCancelled = true }
+
+    /// Returns the ID of the new Timeline, or `nil` after a refusal or ``cancel()``.
     public func create() async -> UUID? {
         guard canCreate, let runtimeID else { return nil }
         isCreating = true
@@ -52,7 +58,7 @@ public final class NewTimelineForm {
                 title: title, runtimeInstanceID: runtimeID, projectPath: folder.isEmpty ? nil : folder
             )
             errorMessage = nil
-            return id
+            return isCancelled ? nil : id
         } catch {
             errorMessage = error.localizedDescription
             if Self.mayHaveCreated(error) {

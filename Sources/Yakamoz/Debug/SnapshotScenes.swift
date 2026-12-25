@@ -43,19 +43,18 @@ struct SnapshotScene {
             ))
         },
         SnapshotScene(name: "new-timeline", size: CGSize(width: 420, height: 320)) {
-            let form = NewTimelineForm(actions: running)
-            form.title = "Fix the build"
-            await form.selectRuntime(runtimeID)
-            let runtimes = objects.compactMap { if case let .runtime(runtime) = $0 { runtime } else { nil } }
-            return AnyView(NewTimelineSheet(form: form, runtimes: runtimes, onCreate: { _ in }))
+            await newTimeline(running)
         },
         SnapshotScene(name: "new-timeline-unconfirmed", size: CGSize(width: 420, height: 400)) {
-            let form = NewTimelineForm(actions: running)
-            form.title = "Fix the build"
-            await form.selectRuntime(runtimeID)
-            _ = await form.create()
-            let runtimes = objects.compactMap { if case let .runtime(runtime) = $0 { runtime } else { nil } }
-            return AnyView(NewTimelineSheet(form: form, runtimes: runtimes, onCreate: { _ in }))
+            await newTimeline(running) { _ = await $0.create() }
+        },
+        SnapshotScene(name: "new-timeline-creating", size: CGSize(width: 420, height: 400)) {
+            let transport = FixtureNetworkTransport(objects: objects, page: .init(entries: []))
+            transport.answersCreate = false
+            return await newTimeline(transport) { form in
+                Task { await form.create() }
+                while !form.isCreating { await Task.yield() }
+            }
         },
         SnapshotScene(name: "workspace-tools-cut", size: CGSize(width: 640, height: 480)) {
             await workspace(toolNames: ["Read file", "Search"])
@@ -141,6 +140,17 @@ struct SnapshotScene {
             entry("1", .outcome(.completed)),
         ])
     )
+
+    private static func newTimeline(
+        _ transport: FixtureNetworkTransport, then act: (NewTimelineForm) async -> Void = { _ in }
+    ) async -> AnyView {
+        let form = NewTimelineForm(actions: transport)
+        form.title = "Fix the build"
+        await form.selectRuntime(runtimeID)
+        await act(form)
+        let runtimes = objects.compactMap { if case let .runtime(runtime) = $0 { runtime } else { nil } }
+        return AnyView(NewTimelineSheet(form: form, runtimes: runtimes, onCreate: { _ in }))
+    }
 
     private static func session(_ transport: FixtureNetworkTransport) async -> NetworkClientSession {
         let session = NetworkClientSession(
