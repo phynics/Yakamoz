@@ -14,11 +14,14 @@ struct NewTimelineFormTests {
         var folderError: NetworkCallError?
         /// While `true`, each call waits. Set it to `false` to let the calls answer.
         var isHeld = false
+        /// The number of one call that can answer although the others wait.
+        var released: Int?
         private(set) var waiting = 0
 
         private func hold() async {
             waiting += 1
-            while isHeld { await Task.yield() }
+            let number = waiting
+            while isHeld, released != number { await Task.yield() }
         }
 
         func projectRoots(runtimeInstanceID _: UUID) async throws -> [String] {
@@ -181,8 +184,10 @@ struct NewTimelineFormTests {
         actions.folders = ["/work"]
         let new = Task { await form.selectRuntime(runtime) }
         try await eventually("the second call") { actions.waiting == 2 }
-        actions.isHeld = false
+        actions.released = 2
         await new.value
+        #expect(form.folders == .loaded(["/work"]))
+        actions.isHeld = false
         await old.value
         #expect(form.folders == .loaded(["/work"]))
     }
