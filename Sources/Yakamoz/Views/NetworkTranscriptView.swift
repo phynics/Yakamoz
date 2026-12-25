@@ -4,23 +4,30 @@ import YakamozNetwork
 /// The Turns of one network Timeline, oldest first.
 struct NetworkTranscriptView: View {
     let model: NetworkTimelineModel
+    /// Follows the first visible Turn, which then keeps its place when older ones appear above it.
+    @State private var position = ScrollPosition(idType: String.self)
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 20) {
+            VStack(spacing: 20) {
+                // Outside the target layout: as the first target, it would keep the place itself.
                 if model.history.hasOlder {
                     Button("Load Earlier Messages") { Task { await model.loadOlder() } }
                         .buttonStyle(.link)
                         .disabled(model.isLoadingHistory)
-                        .frame(maxWidth: .infinity)
                 }
-                ForEach(model.turns) { turn in
-                    NetworkTurnView(turn: turn, model: model)
+                LazyVStack(alignment: .leading, spacing: 20) {
+                    ForEach(model.turns) { turn in
+                        NetworkTurnView(turn: turn, model: model)
+                    }
                 }
+                .scrollTargetLayout()
             }
             .padding()
         }
         .defaultScrollAnchor(.bottom)
+        .scrollPosition($position)
+        .onChange(of: model.sendCount) { position.scrollTo(edge: .bottom) }
     }
 }
 

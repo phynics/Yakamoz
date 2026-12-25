@@ -56,6 +56,8 @@ public final class NetworkTimelineModel {
     public private(set) var hasLoadedHistory = false
     /// The message that the user did not send yet.
     public var draft = ""
+    /// Grows each time the user sends a message, so that the transcript can show it.
+    public private(set) var sendCount = 0
     public var errorMessage: String? { actionError ?? historyError }
     private var actionError: String?
     private var historyError: String?
@@ -292,6 +294,7 @@ public final class NetworkTimelineModel {
             return false
         }
         actionError = nil
+        sendCount += 1
         start(makeTurnID(), prompt: prompt, shownPrompt: prompt)
         return true
     }
@@ -305,6 +308,7 @@ public final class NetworkTimelineModel {
             // The Node knows nothing of it, so it starts as a new Turn at the end.
             followed[turnID] = nil
             followedOrder.removeAll { $0 == turnID }
+            sendCount += 1
             start(turnID, prompt: turn.prompt, shownPrompt: turn.prompt)
         // The Node may never have received it, so send our own message again.
         case .observationLost: start(turnID, prompt: turn.sentPrompt, shownPrompt: turn.prompt)

@@ -589,9 +589,11 @@ struct NetworkTimelineModelTests {
         // Only a clock that is ahead puts the Turn of the other client after the refused one.
         #expect(model.turns.map(\.id) == (skew > 0 ? ["first", "one", "other", "two"] : ["first", "other", "one", "two"]))
 
-        // A Turn that is sent again is the newest one.
+        // A Turn that is sent again is the newest one, and the transcript shows it.
+        #expect(model.sendCount == 2)
         model.retry("one")
         #expect(model.turns.last?.id == "one")
+        #expect(model.sendCount == 3)
     }
 
     // MARK: - Draft
