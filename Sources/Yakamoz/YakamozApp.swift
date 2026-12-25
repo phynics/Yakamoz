@@ -1,5 +1,4 @@
 import SwiftUI
-import YakamozCore
 import YakamozNetwork
 
 /// Typed environment key for the diagnostics and the raw events of the network.

@@ -10,11 +10,11 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
     ALWAYS_SEARCH_USER_PATHS: NO
-    # PositronicKit's SwiftPM products are built for the host arch only, so build
+    # The SwiftPM products are built for the host arch only, so build
     # Yakamoz for the active arch too (avoids x86_64 module-resolution failures on
     # Apple Silicon). This is a local dev/showcase app, not a universal release.
     ONLY_ACTIVE_ARCH: YES
-    # Tests use `@testable import YakamozCore`, which requires the framework to be
+    # Tests use `@testable import YakamozNetwork`, which requires the framework to be
     # built with -enable-testing.
     ENABLE_TESTABILITY: YES
   # Pin the configuration-defining settings instead of inheriting them from XcodeGen's
@@ -34,20 +34,16 @@ settings:
       ENABLE_NS_ASSERTIONS: NO
       DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
 packages:
-  PositronicKit:
-    url: https://github.com/phynics/PositronicKit.git
-    exactVersion: "7.0.0-rc.3"
   # GnosticClient and GnosticProtocol provide the consumer session, typed clients, and
   # wire vocabulary (protocol major 3) that YakamozNetwork wraps behind its own protocol
   # seam. They are Gnostic's only stable library products. Gnostic 0.5.0 is unreleased,
-  # so this is a revision pin until it ships (#42, ADR 0004). That commit declares
-  # PositronicKit `exact: 7.0.0-rc.3` — the same pin Yakamoz uses above — so the two
-  # co-resolve. Moving either one requires moving the other in the same commit.
+  # so this is a revision pin until it ships (#42, ADR 0004). That commit declares its own
+  # exact PositronicKit version. Yakamoz uses no PositronicKit module and pins none.
   Gnostic:
     url: https://github.com/phynics/Gnostic.git
     revision: b4c7aa533f24b8397414b3f1415d0a0d553522d0
   # ErrorKit provides `userFriendlyMessage` and the `Error` string-interpolation
-  # used by YakamozCore's logging and YakamozNetwork's session. Pinned to the
+  # used by YakamozNetwork's logging and session. Pinned to the
   # already-resolved 1.2.1 so resolution is a no-op; declared explicitly so the
   # YakamozNetwork framework links it directly instead of relying on transitive
   # visibility (which compiles but fails at link time).
@@ -56,22 +52,6 @@ packages:
     exactVersion: "1.2.1"
   swift-log:
     url: https://github.com/apple/swift-log.git
-    from: "1.5.0"
-  # Pin the transitive swift-json-schema to the same version PositronicKit builds
-  # against on its public main branch. Without this,
-  # Yakamoz can resolve a different release and the workspace ends up with a
-  # mismatched JSONSchema builder API between the app and its embedded package
-  # graph (this previously broke the build inside the dependency itself, e.g.
-  # OrderedDictionary vs [String: JSONValue]).
-  swift-json-schema:
-    url: https://github.com/ajevans99/swift-json-schema
-    exactVersion: 0.11.2
-  # SwiftTerm provides a safe PTY-backed process layer (`LocalProcess`) for the terminal
-  # workspace feature (YAK-T3). We use only its LocalProcess; the VT100 emulator and the
-  # AppKit/UIKit terminal views are not used. Kept on YakamozCore so it never reaches the
-  # app target, preserving the app-target import boundary.
-  SwiftTerm:
-    url: https://github.com/migueldeicaza/SwiftTerm
     from: "1.5.0"
   # MarkdownUI renders assistant turns as real SwiftUI views with full GitHub-flavored
   # markdown support (tables, nested lists, code blocks, thematic breaks) — things a
@@ -92,14 +72,12 @@ targets:
         PRODUCT_NAME: Yakamoz
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
-      - target: YakamozCore
       - target: YakamozNetwork
       - package: MarkdownUI
         product: MarkdownUI
-  # Gnostic consumer client. Keeps MQTT/Gnostic out of YakamozCore's local chat stack
-  # (ADR 0002). One-way dependency: YakamozNetwork -> YakamozCore. The app target imports
-  # YakamozNetwork but never a Gnostic type; `Transport/LiveGnosticClientTransport.swift`
-  # is the single file that imports a Gnostic module.
+  # The Gnostic consumer client (ADR 0002). The app target imports YakamozNetwork but never a
+  # Gnostic type; `Transport/LiveGnosticClientTransport.swift` is the single file that imports
+  # a Gnostic module.
   YakamozNetwork:
     type: framework
     platform: macOS
@@ -114,13 +92,11 @@ targets:
         PRODUCT_NAME: YakamozNetwork
         GENERATE_INFOPLIST_FILE: YES
         CODE_SIGNING_ALLOWED: NO
-        # Static linkage keeps a single copy of the PositronicKit/Gnostic type
-        # metadata in the process. As a dynamic framework this target embedded its own
-        # copy, so cross-framework error casts (e.g. the upstream conformance suite
-        # catching a PositronicKit error thrown by YakamozCore) failed identity checks.
+        # Static linkage keeps a single copy of the Gnostic type metadata in the process. As a
+        # dynamic framework this target embedded its own copy, so error casts across the
+        # framework boundary failed.
         MACH_O_TYPE: staticlib
     dependencies:
-      - target: YakamozCore
       - package: Gnostic
         product: GnosticClient
       - package: Gnostic
@@ -129,66 +105,6 @@ targets:
         product: Logging
       - package: ErrorKit
         product: ErrorKit
-  YakamozCore:
-    type: framework
-    platform: macOS
-    # See the YakamozNetwork note.
-    requiresObjCLinking: false
-    sources:
-      - Sources/YakamozCore
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: me.atkn.YakamozCore
-        PRODUCT_NAME: YakamozCore
-        GENERATE_INFOPLIST_FILE: YES
-        CODE_SIGNING_ALLOWED: NO
-        # Static linkage: see the YakamozNetwork note. The single process-wide copy keeps
-        # PositronicKit type identity intact across the app, both frameworks, and the
-        # test bundles.
-        MACH_O_TYPE: staticlib
-    dependencies:
-      - package: PositronicKit
-        product: PositronicKit
-      - package: PositronicKit
-        product: PKContracts
-      - package: PositronicKit
-        product: PKPrompt
-      - package: PositronicKit
-        product: PKOpenAIProvider
-      - package: PositronicKit
-        product: PKOpenRouterProvider
-      - package: PositronicKit
-        product: PKOllamaProvider
-      - package: PositronicKit
-      - package: PositronicKit
-        product: PKAnthropicProvider
-      - package: SwiftTerm
-        product: SwiftTerm
-      - package: swift-log
-        product: Logging
-  YakamozTests:
-    type: bundle.unit-test
-    platform: macOS
-    sources:
-      - Tests/YakamozTests
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: me.atkn.YakamozTests
-        PRODUCT_NAME: YakamozTests
-        GENERATE_INFOPLIST_FILE: YES
-        CODE_SIGNING_ALLOWED: NO
-    dependencies:
-      - target: YakamozCore
-      - package: PositronicKit
-        product: PositronicKit
-      - package: PositronicKit
-        product: PKContracts
-      - package: PositronicKit
-        product: PKPrompt
-      - package: PositronicKit
-        product: PKTestSupport
-      - package: swift-log
-        product: Logging
   YakamozNetworkTests:
     type: bundle.unit-test
     platform: macOS
@@ -202,7 +118,6 @@ targets:
         CODE_SIGNING_ALLOWED: NO
     dependencies:
       - target: YakamozNetwork
-      - target: YakamozCore
       # Gnostic is linked here only for `LiveGnosticClientTransportMappingTests`, which builds
       # `NetworkCatalogEntry` fixtures for the adapter's mapping. The boundary rule ("one file imports a Gnostic
       # module") is about `Sources/`; every other test stays offline against
@@ -218,11 +133,9 @@ schemes:
     build:
       targets:
         Yakamoz: all
-        YakamozCore: all
         YakamozNetwork: all
     test:
       targets:
-        - YakamozTests
         - YakamozNetworkTests
   # `make test-network` and `make e2e`. The live suites run only when the harness sets
   # YAKAMOZ_E2E_PORT.

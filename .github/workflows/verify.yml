@@ -7,8 +7,8 @@ on:
 jobs:
   verify:
     name: Build and test
-    # PositronicKit 7.0.0-rc.3 and Gnostic b4c7aa5 declare swift-tools-version 6.4, which
-    # needs Xcode 27+. `macos-latest` still defaults to Xcode 26.x, so use the
+    # Gnostic b4c7aa5 declares swift-tools-version 6.4, which needs
+    # Xcode 27+. `macos-latest` still defaults to Xcode 26.x, so use the
     # Xcode 27 hosted image (public preview, actions/runner-images#14404).
     # Move to a GA macOS 27 image once one ships Xcode 27.
     runs-on: xcode-27
@@ -42,14 +42,9 @@ jobs:
           swift --version
           swift_version=$(swift --version 2>&1 | sed -nE 's/.*Swift version ([0-9]+\.[0-9]+).*/\1/p' | head -1)
           if [ "$(printf '%s\n' 6.4 "$swift_version" | sort -V | head -1)" != "6.4" ]; then
-            echo "::error::Swift $swift_version is older than 6.4; PositronicKit and Gnostic need Xcode 27+."
+            echo "::error::Swift $swift_version is older than 6.4; Gnostic needs Xcode 27+."
             exit 1
           fi
-
-      # SwiftTerm compiles a .metal shader; the image ships Xcode without the
-      # Metal Toolchain component.
-      - name: Install Metal Toolchain
-        run: xcodebuild -downloadComponent MetalToolchain
 
       - name: Install XcodeGen
         run: brew install xcodegen

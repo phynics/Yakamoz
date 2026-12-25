@@ -1,5 +1,4 @@
 import Foundation
-import YakamozCore
 import YakamozNetwork
 
 /// In-memory `SecretStoring` fake. Never touches the real store, so these tests
@@ -23,9 +22,7 @@ final class FakeSecretStore: SecretStoring, @unchecked Sendable {
 /// A throwaway `UserDefaults` suite so settings tests never leak into each other.
 enum TestDefaults {
     static func make() -> UserDefaults {
-        // An absolute path keeps the suite out of `~/Library/Preferences`.
-        let suiteName = FileManager.default.temporaryDirectory
-            .appendingPathComponent("YakamozNetworkTests-\(UUID().uuidString)").path
+        let suiteName = temporarySuiteName()
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
         return defaults

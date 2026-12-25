@@ -16,9 +16,7 @@ forbid() {
 
 forbid 'only LiveGnosticClientTransport.swift imports a Gnostic module' \
     'Gnostic|Axoloty' Sources '/LiveGnosticClientTransport\.swift:'
-forbid 'the app target imports no PositronicKit module' 'PositronicKit|PK[A-Z]' Sources/Yakamoz
-forbid 'YakamozNetwork does not use PositronicKit' 'PositronicKit|PK[A-Z]' Sources/YakamozNetwork
-forbid 'YakamozCore does not know the network client' 'YakamozNetwork' Sources/YakamozCore
+forbid 'Yakamoz does not use PositronicKit' 'PositronicKit|PK[A-Z]' Sources
 
 if git grep -nE '^[[:space:]]+path:' -- project.yml | grep -q .; then
     echo 'error: project.yml has a path dependency; use a released version' >&2

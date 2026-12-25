@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import YakamozCore
 
 /// App-facing state for attaching discovered network Workspaces to a network Timeline
 /// (issue #12).

@@ -1,5 +1,4 @@
 import SwiftUI
-import YakamozCore
 import YakamozNetwork
 
 /// The Network settings pane (issue #7).

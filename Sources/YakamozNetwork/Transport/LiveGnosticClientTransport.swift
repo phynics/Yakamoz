@@ -2,7 +2,6 @@ import Foundation
 import GnosticClient
 import GnosticProtocol
 import Logging
-import YakamozCore
 
 /// The production ``GnosticClientTransport``, wrapping `GnosticConsumerSession`.
 ///
@@ -10,7 +9,7 @@ import YakamozCore
 /// upstream type (`GnosticConsumerSession`, `GnosticBrokerSettings`,
 /// `NetworkCatalogEntry`, `NetworkCatalogChange`, `NetworkDynamicValue`) is mapped
 /// into the module-local value types here, so no Gnostic symbol crosses into
-/// `YakamozCore` or the app target.
+/// the app target.
 ///
 /// `GnosticConsumerSession` owns the Axoloty transport, subscription, and catalog;
 /// this adapter forwards its `catalogUpdates()` stream as ``GnosticTransportEvent``

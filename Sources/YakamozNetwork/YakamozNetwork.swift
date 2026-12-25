@@ -2,11 +2,8 @@ import Foundation
 
 /// `YakamozNetwork` is Yakamoz's Gnostic consumer client.
 ///
-/// Per ADR 0002 the module embeds `GnosticClient` (and Axoloty, transitively) so
-/// `YakamozCore`'s local chat stack never gains an MQTT dependency. The
-/// dependency direction is one-way: `YakamozNetwork` depends on `YakamozCore`
-/// (for `SecretStoring` and the `Log` facade); `YakamozCore` never depends on
-/// `YakamozNetwork`.
+/// The module embeds `GnosticClient` (and Axoloty, transitively) and holds everything that is
+/// not a view: the session, the catalog, Turns, settings, the secret store, and logging.
 ///
 /// The module presents strongly-typed, `Sendable` value types (`NetworkRuntime`,
 /// `NetworkTimelineRef`, `NetworkWorkspaceRef`, and friends) and a

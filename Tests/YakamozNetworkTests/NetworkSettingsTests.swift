@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-import YakamozCore
 @testable import YakamozNetwork
 
 @Suite("NetworkSettings")

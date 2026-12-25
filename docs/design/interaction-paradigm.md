@@ -1,6 +1,7 @@
 # Interaction paradigm (2026-09 revision)
 
-Status: accepted — decision recorded in [ADR 0003](../adr/0003-inspector-is-glass.md).
+Status: superseded by [ADR 0005](../adr/0005-remove-local-chat.md), because it describes the app
+with local chat. The principles in section 2 still apply to the network client.
 
 Yakamoz grew feature by feature (operators, workspaces, terminals, sidecars, the inspector's
 Compose mode, the Gnostic client), and each feature put its controls wherever it fit at the

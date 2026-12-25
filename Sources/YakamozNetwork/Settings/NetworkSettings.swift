@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import YakamozCore
 
 /// Default broker endpoint values shown on a fresh install.
 public enum NetworkSettingsDefaults {
@@ -121,10 +120,10 @@ public enum NetworkSettingsIssue: Error, Hashable, Sendable, LocalizedError {
 
 /// Observable Gnostic network configuration for the Network settings pane.
 ///
-/// Mirrors ``ProviderSettings``: non-secret fields persist to the injected
+/// Non-secret fields persist to the injected
 /// `UserDefaults`, while the broker password travels only through the injected
-/// ``SecretStoring`` under ``passwordAccount``. The same plaintext-`UserDefaults`
-/// tradeoff documented for provider keys applies here (YAK-14).
+/// ``SecretStoring`` under ``passwordAccount``. That store is plain text; see
+/// ``UserDefaultsSecretStore``.
 @MainActor
 @Observable
 public final class NetworkSettings {

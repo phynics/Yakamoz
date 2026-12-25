@@ -15,10 +15,8 @@ XCODEGEN ?= $(or $(realpath $(shell command -v xcodegen 2>/dev/null)),xcodegen)
 PBXPROJ = Yakamoz.xcodeproj/project.pbxproj
 TEST_DESTINATION = platform=macOS
 TEST_SCHEME ?= Yakamoz
-# A filter names a suite/class in any bundle of the scheme; xcodebuild refuses a bundle
-# that the scheme does not have.
-TEST_BUNDLES = $(if $(filter YakamozNetwork,$(TEST_SCHEME)),YakamozNetworkTests,YakamozTests YakamozNetworkTests)
-TEST_FILTER_ARG = $(if $(TEST_FILTER),$(foreach bundle,$(TEST_BUNDLES),-only-testing:$(bundle)/$(TEST_FILTER)),)
+TEST_BUNDLE = YakamozNetworkTests
+TEST_FILTER_ARG = $(if $(TEST_FILTER),-only-testing:$(TEST_BUNDLE)/$(TEST_FILTER),)
 DERIVED_DATA_PATH = $(CURDIR)/DerivedData
 SOURCE_PACKAGES_PATH = $(CURDIR)/.build/SourcePackages
 TEST_LOG = $(CURDIR)/.build/test-xcodebuild.log
@@ -49,7 +47,7 @@ test: generate
 	@executed=$$($(COUNT_TESTS) '$(TEST_LOG)'); \
 	echo "make test: executed $$executed tests"; \
 	if [ "$$executed" -eq 0 ]; then \
-		echo "error: zero tests executed; does TEST_FILTER='$(TEST_FILTER)' name a real suite in either bundle?"; \
+		echo "error: zero tests executed; does TEST_FILTER='$(TEST_FILTER)' name a real suite in $(TEST_BUNDLE)?"; \
 		exit 1; \
 	fi
 
@@ -62,14 +60,8 @@ verify: generate
 		echo "error: xcodebuild reported zero executed tests"; \
 		exit 1; \
 	fi
-	@# Each bundle prints its own summary line; the highest count above hides an empty bundle.
-	@bundles=$$(grep -cE 'Test run with [1-9][0-9]* tests?' '$(VERIFY_LOG)'); \
-	if [ "$$bundles" -lt $(words $(TEST_BUNDLES)) ]; then \
-		echo "error: tests ran in only $$bundles of these bundles: $(TEST_BUNDLES)"; \
-		exit 1; \
-	fi
 
-# The network client only: the loop to use while you change YakamozNetwork.
+# The same tests without a build of the app: the loop to use while you change YakamozNetwork.
 test-network:
 	@$(MAKE) test TEST_SCHEME=YakamozNetwork
 
