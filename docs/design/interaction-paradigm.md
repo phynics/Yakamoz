@@ -1,7 +1,8 @@
 # Interaction paradigm (2026-09 revision)
 
-Status: superseded by [ADR 0005](../adr/0005-remove-local-chat.md), because it describes the app
-with local chat. The principles in section 2 still apply to the network client.
+Status: superseded by [ADR 0005](../adr/0005-remove-local-chat.md) and replaced by
+[ui-direction.md](ui-direction.md), because this document describes the app with local chat.
+The principles in section 2 still apply to the network client.
 
 Yakamoz grew feature by feature (operators, workspaces, terminals, sidecars, the inspector's
 Compose mode, the Gnostic client), and each feature put its controls wherever it fit at the
