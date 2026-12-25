@@ -13,8 +13,7 @@ struct ComposerView: View {
     /// keyboard focus to the text field. Defaults to a constant so callers/previews that
     /// don't manage focus keep working.
     var focusToken: Int = 0
-    /// ATW-8 requirement 5: disables sending entirely (e.g. an agent-less timeline with no
-    /// operator assigned yet). Defaults to `false` so existing call sites keep working.
+    /// Disables sending, for example while the Timeline's Node is offline.
     var isDisabled: Bool = false
     /// Tooltip shown on the send button while `isDisabled` is `true`.
     var disabledReason: String?

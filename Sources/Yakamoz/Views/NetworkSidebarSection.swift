@@ -4,13 +4,13 @@ import YakamozNetwork
 /// The sidebar's **Network** sections: Timelines first, then Runtimes and Workspaces.
 ///
 /// The connection status is in the section header. A failed or empty network offers a way
-/// forward. Network entries never create a local model row.
+/// forward.
 struct NetworkSidebarSection: View {
     let session: NetworkClientSession
     let timelines: NetworkTimelineStore
     /// The list that contains this section shows them with ``NetworkTimelineDialogsView``.
     let dialogs: NetworkTimelineDialogs
-    @Binding var selection: SidebarSelection?
+    @Binding var selection: NetworkSidebarSelection?
 
     private var content: NetworkSidebarContent {
         NetworkSidebarContent(catalog: session.catalog, openSessions: session.openSessions)
@@ -53,7 +53,7 @@ struct NetworkSidebarSection: View {
                             Button("Close") { close(item.id) }
                                 .disabled(session.openSessions[item.id] == nil)
                         }
-                        .tag(SidebarSelection.network(.timeline(item.id)))
+                        .tag(NetworkSidebarSelection.timeline(item.id))
                 }
             }
         } header: {
@@ -72,7 +72,7 @@ struct NetworkSidebarSection: View {
                     .help([runtime.provenance.displayName, status.explanation].compactMap(\.self).joined(separator: "\n"))
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("\(runtime.name), \(status.label)")
-                    .tag(SidebarSelection.network(.runtime(runtime.key)))
+                    .tag(NetworkSidebarSelection.runtime(runtime.key))
                 }
             }
         }
@@ -84,7 +84,7 @@ struct NetworkSidebarSection: View {
                         workspace: workspace,
                         status: .of(workspace, isOffline: content.isOffline(workspace.key))
                     )
-                    .tag(SidebarSelection.network(.workspace(workspace.key)))
+                    .tag(NetworkSidebarSelection.workspace(workspace.key))
                 }
             }
         }
@@ -117,7 +117,7 @@ struct NetworkSidebarSection: View {
     }
 
     private func close(_ key: NetworkObjectKey) {
-        if selection == .network(.timeline(key)) { selection = nil }
+        if selection == .timeline(key) { selection = nil }
         session.closeSession(key)
         timelines.close(key.objectID)
     }
@@ -129,7 +129,7 @@ struct NetworkSidebarSection: View {
     }
 }
 
-/// A Gnostic Timeline row, laid out like the local `TimelineRow`.
+/// A Gnostic Timeline row.
 private struct NetworkTimelineRow: View {
     let item: NetworkTimelineItem
 

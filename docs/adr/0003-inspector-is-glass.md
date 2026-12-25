@@ -1,5 +1,8 @@
 # The inspector is glass; conversations own their setup
 
+Superseded by [ADR 0005](0005-remove-local-chat.md): the inspector and the conversations that this
+decision describes are deleted.
+
 The inspector shows only what the prompt pipeline did for a turn. It holds no settings and
 has no Compose mode. Conversation settings (operator, workspaces, tools) live in the
 conversation's toolbar as menu buttons that show their current state; the app-wide model

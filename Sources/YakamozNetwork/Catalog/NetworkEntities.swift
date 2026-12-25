@@ -169,8 +169,7 @@ public struct NetworkRuntime: Identifiable, Hashable, Sendable {
 
 /// A discovered, Node-owned Gnostic Timeline identity.
 ///
-/// A Gnostic Timeline is remote: it is not a local ``ConversationModel`` and
-/// creates no local persistence row (ADR 0002).
+/// A Gnostic Timeline is remote. Yakamoz stores nothing of it (ADR 0002).
 public struct NetworkTimelineRef: Identifiable, Hashable, Sendable {
     /// The provider-scoped catalog identity.
     public let key: NetworkObjectKey
@@ -213,9 +212,7 @@ public struct NetworkTimelineRef: Identifiable, Hashable, Sendable {
 }
 
 /// A discovered, remotely hosted Workspace capability resource.
-///
-/// Distinct from a local Yakamoz Workspace (a folder attached to a local
-/// conversation); a Gnostic Timeline can attach a network workspace.
+/// A Gnostic Timeline can attach it.
 public struct NetworkWorkspaceRef: Identifiable, Hashable, Sendable {
     /// The provider-scoped catalog identity.
     public let key: NetworkObjectKey

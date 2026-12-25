@@ -1,0 +1,103 @@
+import SwiftUI
+import YakamozNetwork
+
+/// The window: the sidebar of the network, and the detail of the selected object.
+struct NetworkRootView: View {
+    let session: NetworkClientSession
+    let timelines: NetworkTimelineStore
+    let actions: any NetworkTimelineActions
+
+    @State private var selection: NetworkSidebarSelection?
+    @State private var dialogs = NetworkTimelineDialogs()
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: $selection) {
+                NetworkSidebarSection(
+                    session: session, timelines: timelines, dialogs: dialogs, selection: $selection
+                )
+            }
+            .background {
+                NetworkTimelineDialogsView(
+                    dialogs: dialogs, session: session, actions: actions, onOpen: { selection = .timeline($0) }
+                )
+            }
+            .navigationTitle("Yakamoz")
+            .navigationSplitViewColumnWidth(min: 220, ideal: 280)
+        } detail: {
+            if let selection {
+                NetworkDetailView(network: selection, session: session, timelines: timelines, selection: $selection)
+            } else {
+                NetworkWelcomeView(session: session)
+            }
+        }
+    }
+}
+
+/// The detail of one selected network object.
+struct NetworkDetailView: View {
+    let network: NetworkSidebarSelection
+    let session: NetworkClientSession
+    let timelines: NetworkTimelineStore
+    @Binding var selection: NetworkSidebarSelection?
+
+    /// Timelines open the network chat; Runtimes and Workspaces open detail surfaces whose
+    /// timeline links route back through the sidebar selection.
+    var body: some View {
+        let openTimeline: (NetworkObjectKey) -> Void = { selection = .timeline($0) }
+        switch network {
+        case let .timeline(key):
+            NetworkChatView(key: key, session: session, model: timelines.model(for: key.objectID))
+                // Not the whole key: a restarted Node offers the same Timeline under a new
+                // provider ID, and the view must keep the draft.
+                .id(key.objectID)
+                .onChange(of: session.currentKey(for: key)) { openTimeline($1) }
+        case let .runtime(key):
+            NetworkRuntimeDetailView(key: key, session: session, onOpenTimeline: openTimeline)
+                .onChange(of: session.currentKey(for: key)) { selection = .runtime($1) }
+        case let .workspace(key):
+            NetworkWorkspaceDetailView(key: key, session: session, onOpenTimeline: openTimeline)
+                .onChange(of: session.currentKey(for: key)) { selection = .workspace($1) }
+        }
+    }
+}
+
+/// Shown when nothing is selected: the next step to reach a Timeline.
+struct NetworkWelcomeView: View {
+    let session: NetworkClientSession
+
+    var body: some View {
+        switch session.state {
+        case .disabled:
+            ContentUnavailableView {
+                Label("Connect to a Gnostic Network", systemImage: "network")
+            } description: {
+                Text("Yakamoz shows the Timelines of the Nodes on your network and runs Turns on them. You need the address and the namespace of the broker.")
+            } actions: {
+                SettingsLink { Text("Set Up the Connection…") }
+                    .buttonStyle(.borderedProminent)
+            }
+        case .connecting, .retrying:
+            ContentUnavailableView {
+                ProgressView()
+            } description: {
+                Text(session.state.label)
+            }
+        case let .failed(reason):
+            ContentUnavailableView {
+                Label("Not Connected", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(reason)
+            } actions: {
+                Button("Try Again") { Task { await session.reconnect() } }
+                SettingsLink { Text("Settings…") }
+            }
+        case .online:
+            ContentUnavailableView(
+                "No Timeline Selected",
+                systemImage: "bubble.left.and.bubble.right",
+                description: Text("Choose a Timeline in the sidebar, or create one with the plus button.")
+            )
+        }
+    }
+}

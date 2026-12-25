@@ -2,7 +2,6 @@ import ErrorKit
 import Foundation
 import Logging
 import Observation
-import YakamozCore
 
 /// Owns the Gnostic connection lifecycle, discovery, and live catalog.
 ///
@@ -10,7 +9,7 @@ import YakamozCore
 /// Its only channel to the transport is the `events()` stream plus the async
 /// `connect`/`discover` calls, so the state machine is deterministic and testable
 /// against an offline fake. Network entities are presentation state only: the
-/// session never creates an `AgentModel`/`ConversationModel` row (ADR 0002).
+/// session stores none of them (ADR 0002).
 @MainActor
 @Observable
 public final class NetworkClientSession {
