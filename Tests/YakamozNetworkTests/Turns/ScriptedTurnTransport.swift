@@ -24,6 +24,8 @@ final class ScriptedTurnTransport: NetworkTurnTransport, NetworkHistoryTransport
     var historyResults: [Result<NetworkHistoryPage, NetworkCallError>] = []
     /// While `true`, a history read waits after it was counted in `calls`.
     var holdsHistory = false
+    /// While `true`, a replay waits after it was counted in `calls`.
+    var holdsReplay = false
     var replayPageSize = 100
     var cancelResult: Result<Bool, NetworkCallError> = .success(true)
     var answerResult: Result<Void, NetworkCallError> = .success(())
@@ -67,6 +69,7 @@ final class ScriptedTurnTransport: NetworkTurnTransport, NetworkHistoryTransport
 
     func replayTurn(_ address: NetworkTurnAddress, after cursor: Int) async throws -> NetworkTurnReplayPage {
         calls.append(.replay(address.clientTurnID, after: cursor))
+        while holdsReplay { try await Task.sleep(for: .milliseconds(5)) }
         if !replayFailures.isEmpty { throw replayFailures.removeFirst() }
         let rest = (log[address.clientTurnID] ?? []).filter { $0.sequence > cursor }
         let page = Array(rest.prefix(replayPageSize))

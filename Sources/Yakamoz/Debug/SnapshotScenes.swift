@@ -11,7 +11,17 @@ struct SnapshotScene {
 
     static let all: [SnapshotScene] = [
         SnapshotScene(name: "chat-running") { await chat(running) },
+        SnapshotScene(name: "chat-answer-sent") {
+            let model = NetworkTimelineModel(timelineID: timelineKey.objectID, transport: running)
+            await model.loadNewest()
+            while model.turns.last?.pendingPermissions.isEmpty != false { try? await Task.sleep(for: .milliseconds(10)) }
+            if let turn = model.turns.last, let permission = turn.pendingPermissions.first {
+                await model.answer(permission, in: turn.id, approved: true)
+            }
+            return await chat(running, model: model)
+        },
         SnapshotScene(name: "chat-outcomes", size: CGSize(width: 720, height: 900)) { await chat(outcomes) },
+        SnapshotScene(name: "chat-images", size: CGSize(width: 720, height: 420)) { await chat(images) },
         SnapshotScene(name: "chat-empty") { await chat(FixtureNetworkTransport(objects: objects, page: .init(entries: []))) },
         SnapshotScene(name: "sidebar", size: CGSize(width: 280, height: 420)) {
             let session = await Self.session(running)
@@ -36,6 +46,14 @@ struct SnapshotScene {
             let form = NewTimelineForm(actions: running)
             form.title = "Fix the build"
             await form.selectRuntime(runtimeID)
+            let runtimes = objects.compactMap { if case let .runtime(runtime) = $0 { runtime } else { nil } }
+            return AnyView(NewTimelineSheet(form: form, runtimes: runtimes, onCreate: { _ in }))
+        },
+        SnapshotScene(name: "new-timeline-unconfirmed", size: CGSize(width: 420, height: 400)) {
+            let form = NewTimelineForm(actions: running)
+            form.title = "Fix the build"
+            await form.selectRuntime(runtimeID)
+            _ = await form.create()
             let runtimes = objects.compactMap { if case let .runtime(runtime) = $0 { runtime } else { nil } }
             return AnyView(NewTimelineSheet(form: form, runtimes: runtimes, onCreate: { _ in }))
         },
@@ -99,6 +117,25 @@ struct SnapshotScene {
         ].flatMap { id, outcome in [entry(id, .prompt("Turn: \(id)")), entry(id, .outcome(outcome))] })
     )
 
+    /// The view must load none of these images.
+    private static let images = FixtureNetworkTransport(
+        objects: objects,
+        page: .init(entries: [
+            entry("1", .prompt("Show me the build status.")),
+            entry("1", .answer("""
+            ![Diagram of the build](https://example.invalid/diagram.png)
+
+            The status ![passing](https://example.invalid/status.png) is good. An image without a text: \
+            ![](https://example.invalid/plain.png)
+
+            [![Release badge](https://example.invalid/badge.png)](https://example.invalid/releases)
+
+            In code, `![alt](url)` stays as it is.
+            """)),
+            entry("1", .outcome(.completed)),
+        ])
+    )
+
     private static func session(_ transport: FixtureNetworkTransport) async -> NetworkClientSession {
         let session = NetworkClientSession(
             configuration: .init(host: "fixture", port: 1883, namespace: "fixture", identity: "fixture", isEnabled: true),
@@ -108,11 +145,11 @@ struct SnapshotScene {
         return session
     }
 
-    private static func chat(_ transport: FixtureNetworkTransport) async -> AnyView {
+    private static func chat(_ transport: FixtureNetworkTransport, model: NetworkTimelineModel? = nil) async -> AnyView {
         AnyView(NetworkChatView(
             key: timelineKey,
             session: await Self.session(transport),
-            model: NetworkTimelineModel(timelineID: timelineKey.objectID, transport: transport)
+            model: model ?? NetworkTimelineModel(timelineID: timelineKey.objectID, transport: transport)
         ))
     }
 }

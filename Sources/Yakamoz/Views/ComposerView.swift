@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Multiline message composer: Return sends, Shift-Return inserts a newline. The
-/// trailing button doubles as send/stop, bound to `isSending`.
+/// trailing button doubles as send/stop, bound to `isSending`. While a Turn runs, the user can
+/// type the next message but not send it.
 struct ComposerView: View {
     @Binding var text: String
     let isSending: Bool
@@ -33,10 +34,9 @@ struct ComposerView: View {
                 .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
                 .focused($isComposerFocused)
                 .onSubmit(submitFromReturn)
-                // SwiftUI's onSubmit fires on plain Return; Shift-Return inserts a
-                // newline into the bound text by default for an .vertical axis
-                // TextField, so no extra handling is required for the newline case.
-                .disabled(isSending || isDisabled)
+                .onKeyPress(keys: [.return, Self.keypadEnter], action: handleReturn)
+                // A disabled field loses the focus, so a running Turn only blocks the sending.
+                .disabled(isDisabled)
                 .accessibilityLabel("Message composer")
                 .onAppear { isComposerFocused = true }
                 .onChange(of: focusToken) { _, _ in isComposerFocused = true }
@@ -59,8 +59,31 @@ struct ComposerView: View {
         .padding(8)
     }
 
+    private static let keypadEnter = KeyEquivalent("\u{3}")
+
+    /// The field editor, while the composer has the focus.
+    private var editor: NSTextView? { NSApp.keyWindow?.firstResponder as? NSTextView }
+
+    /// SwiftUI submits on Shift-Return and inserts a newline only on Option-Return. This does
+    /// for Shift-Return what the field editor does for Option-Return, so the newline goes to the
+    /// cursor. An input method that composes a text gets the key itself.
+    private func handleReturn(_ press: KeyPress) -> KeyPress.Result {
+        guard let editor, !editor.hasMarkedText() else { return .ignored }
+        if press.modifiers.contains(.shift) {
+            editor.insertNewlineIgnoringFieldEditor(nil)
+            return .handled
+        }
+        // A submit selects the complete text, and the next key would then replace the draft.
+        return canSend || press.modifiers.contains(.option) ? .ignored : .handled
+    }
+
     private func submitFromReturn() {
-        guard canSend else { return }
+        guard canSend else {
+            // Only an input method that confirms its text and passes Return on gets here. The
+            // submit then selects the complete text, so move the cursor to its end.
+            DispatchQueue.main.async { editor?.moveToEndOfDocument(nil) }
+            return
+        }
         onSend()
     }
 }

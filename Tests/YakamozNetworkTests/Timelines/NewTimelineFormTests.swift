@@ -65,4 +65,33 @@ struct NewTimelineFormTests {
         #expect(form.folder == "/etc")
         #expect(form.canCreate)
     }
+
+    @Test(arguments: ["callTimedOut", "transportFailure", "invalidResponse", "providerMismatch"])
+    func `an unknown outcome warns about a second Timeline`(reasonCode: String) async throws {
+        actions.refusal = NetworkCallError(reasonCode: reasonCode)
+        let form = NewTimelineForm(actions: actions)
+        form.title = "Chat"
+        await form.selectRuntime(runtime)
+        #expect(await form.create() == nil)
+        let warning = try #require(form.duplicateWarning)
+        #expect(warning.contains("“Chat” may exist"))
+        #expect(warning.contains("sidebar"))
+
+        // A later refusal says nothing about the first try.
+        actions.refusal = NetworkCallError(reasonCode: "projectNotAllowed")
+        form.title = "Other"
+        #expect(await form.create() == nil)
+        #expect(form.duplicateWarning == warning)
+    }
+
+    @Test(arguments: ["projectNotAllowed", "notConnected", "callNotSent"])
+    func `a Create that did not run gives no warning`(reasonCode: String) async {
+        actions.refusal = NetworkCallError(reasonCode: reasonCode)
+        let form = NewTimelineForm(actions: actions)
+        form.title = "Chat"
+        await form.selectRuntime(runtime)
+        #expect(await form.create() == nil)
+        #expect(form.errorMessage != nil)
+        #expect(form.duplicateWarning == nil)
+    }
 }

@@ -39,10 +39,12 @@ public final class FixtureNetworkTransport: GnosticClientTransport, NetworkTurnT
 
     public func runTurn(_: NetworkTurnAddress, prompt _: String) async throws { throw refusal }
     public func cancelTurn(_: NetworkTurnAddress) async throws -> Bool { throw refusal }
-    public func answerPermission(_: String, approved _: Bool, in _: NetworkTurnAddress) async throws { throw refusal }
+    public func answerPermission(_: String, approved _: Bool, in _: NetworkTurnAddress) async throws {}
 
     public func projectRoots(runtimeInstanceID _: UUID) async throws -> [String] { ["/Users/me/projects"] }
-    public func createTimeline(title _: String, runtimeInstanceID _: UUID, projectPath _: String?) async throws -> UUID { throw refusal }
+    public func createTimeline(title _: String, runtimeInstanceID _: UUID, projectPath _: String?) async throws -> UUID {
+        throw NetworkCallError(reasonCode: "callTimedOut", isRetryable: true)
+    }
     public func renameTimeline(_: UUID, to _: String) async throws { throw refusal }
     public func workspaceAttachment(workspaceID _: UUID) async throws -> GnosticWorkspaceAttachment { .unavailable }
     public func workspaceEffectiveStatus(workspaceID _: UUID) async throws -> GnosticWorkspaceEffective { .unavailable }

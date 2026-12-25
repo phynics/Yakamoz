@@ -48,12 +48,15 @@ public struct NetworkTurnRunner: Sendable {
     ///   - prompt: The message to send, or `nil` to observe a Turn that already runs.
     ///   - state: What is already known. Pass the last state to continue after a loss.
     ///   - mayHaveStarted: `true` after ``NetworkTurnRunEnd/observationLost(_:)``.
+    ///   - onReplay: Called after a complete replay, and after `onChange`, with the time at
+    ///     which the replay started. The state then holds all that the Node knew at that time.
     ///   - onChange: Called after every change of the state.
     public func follow(
         _ address: NetworkTurnAddress,
         prompt: String?,
         from state: NetworkTurnState = NetworkTurnState(),
         mayHaveStarted: Bool = false,
+        onReplay: @escaping @Sendable (ContinuousClock.Instant) async -> Void = { _ in },
         onChange: @escaping @Sendable (NetworkTurnState) async -> Void
     ) async -> NetworkTurnRunEnd {
         var state = state
@@ -64,7 +67,7 @@ public struct NetworkTurnRunner: Sendable {
             do {
                 return try await attach(
                     address, prompt: prompt, mayHaveStarted: &mayHaveStarted,
-                    state: &state, onChange: onChange
+                    state: &state, onReplay: onReplay, onChange: onChange
                 )
             } catch {
                 if Task.isCancelled { return .detached }
@@ -84,6 +87,7 @@ public struct NetworkTurnRunner: Sendable {
         prompt: String?,
         mayHaveStarted: inout Bool,
         state: inout NetworkTurnState,
+        onReplay: @Sendable (ContinuousClock.Instant) async -> Void,
         onChange: @Sendable (NetworkTurnState) async -> Void
     ) async throws -> NetworkTurnRunEnd {
         // Subscribe first, so that no update is lost between replay and live.
@@ -128,18 +132,20 @@ public struct NetworkTurnRunner: Sendable {
         }
 
         if prompt == nil || state.cursor > 0 {
-            try await drainReplay(address, into: &state)
+            let replayStart = try await drainReplay(address, into: &state)
             await onChange(state)
             if state.isFinished { return .finished }
+            await onReplay(replayStart)
         }
 
         for await signal in signals {
+            var replayStart: ContinuousClock.Instant?
             switch signal {
             case let .update(update):
                 state.receiveLive(update)
-                if state.hasGap { try await drainReplay(address, into: &state) }
+                if state.hasGap { replayStart = try await drainReplay(address, into: &state) }
             case .silence:
-                try await drainReplay(address, into: &state)
+                replayStart = try await drainReplay(address, into: &state)
                 if state.cursor == 0 {
                     // The network can lose the call, and the Node then never hears of the Turn.
                     // The same call again starts the Turn or attaches to it.
@@ -148,12 +154,12 @@ public struct NetworkTurnRunner: Sendable {
                     run = startRun()
                 }
             case .observationEnded(nil), .runEnded(nil):
-                try await drainReplay(address, into: &state)
+                replayStart = try await drainReplay(address, into: &state)
             case let .observationEnded(error?):
                 throw error
             case let .runEnded(error?):
                 // A failed Turn also fails `run`, so ask replay before calling it a refusal.
-                try? await drainReplay(address, into: &state)
+                replayStart = try? await drainReplay(address, into: &state)
                 if state.isFinished { break }
                 if error.leavesOutcomeUnknown || (isRepeatedRun && error.isTargetMissing) { throw error }
                 switch error.reasonCode {
@@ -167,11 +173,14 @@ public struct NetworkTurnRunner: Sendable {
             }
             await onChange(state)
             if state.isFinished { return .finished }
+            if let replayStart { await onReplay(replayStart) }
         }
         throw CancellationError()
     }
 
-    private func drainReplay(_ address: NetworkTurnAddress, into state: inout NetworkTurnState) async throws {
+    /// Returns the time at which the replay started.
+    private func drainReplay(_ address: NetworkTurnAddress, into state: inout NetworkTurnState) async throws -> ContinuousClock.Instant {
+        let start = ContinuousClock.now
         var cursor: Int? = state.cursor
         while let after = cursor {
             let page = try await transport.replayTurn(address, after: after)
@@ -179,6 +188,7 @@ public struct NetworkTurnRunner: Sendable {
             cursor = page.nextCursor
         }
         state.skipGap()
+        return start
     }
 
     private static func callError(_ error: any Error) -> NetworkCallError {

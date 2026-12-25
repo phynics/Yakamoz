@@ -160,10 +160,6 @@ struct NetworkSettingsView: View {
 
     private func persistAndApply() {
         settings.persist()
-        let storedPassword = (try? settings.storedPassword(secrets: secrets)) ?? nil
-        guard settings.validate(password: storedPassword).isEmpty,
-              let configuration = try? settings.brokerConfiguration(secrets: secrets)
-        else { return }
-        Task { await session.update(configuration: configuration) }
+        Task { await session.update(from: settings, secrets: secrets) }
     }
 }

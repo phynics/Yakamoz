@@ -258,4 +258,22 @@ public final class NetworkSettings {
             isEnabled: isEnabled
         )
     }
+
+    /// The configuration that applies now, at launch and after every edit.
+    ///
+    /// The switch wins over every other setting: off is always off. Invalid settings with the
+    /// switch on keep the configuration in effect, so that a half-typed host does not end a
+    /// connection. At launch there is none, so the network stays off.
+    ///
+    /// - Parameter current: The configuration in effect, or `nil` at launch.
+    public func configuration(
+        replacing current: NetworkBrokerConfiguration? = nil, secrets: any SecretStoring
+    ) -> NetworkBrokerConfiguration {
+        let off = NetworkBrokerConfiguration(host: host, port: port, namespace: namespace, identity: identity, isEnabled: false)
+        guard isEnabled else { return off }
+        guard let configuration = try? brokerConfiguration(secrets: secrets),
+              validate(password: configuration.password).isEmpty
+        else { return current ?? off }
+        return configuration
+    }
 }

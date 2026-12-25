@@ -8,10 +8,10 @@ import Testing
 struct ConnectionLiveTests {
     private static let port = 18941
 
-    private func startBroker() async throws -> Process {
+    private func startBroker(arguments: [String] = ["-p", "\(port)"]) async throws -> Process {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: try #require(HarnessNode.mosquitto))
-        process.arguments = ["-p", "\(Self.port)"]
+        process.arguments = arguments
         process.standardError = FileHandle.nullDevice
         try process.run()
         try await Task.sleep(for: .milliseconds(500))
@@ -32,6 +32,24 @@ struct ConnectionLiveTests {
         await #expect(throws: GnosticTransportError.self) { try await first.value }
         try await second.value
         await transport.disconnect()
+    }
+
+    @Test func `a refused login has a readable error`() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).conf")
+        try "listener \(Self.port) 127.0.0.1\nallow_anonymous false\n".write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let broker = try await startBroker(arguments: ["-c", file.path])
+        defer { broker.terminate() }
+        let error = await #expect(throws: GnosticTransportError.self) {
+            try await LiveGnosticClientTransport().connect(.init(
+                host: "127.0.0.1", port: Self.port, namespace: "lifecycle", identity: "yakamoz",
+                username: "operator", password: "s3cret", isEnabled: true
+            ))
+        }
+        let message = try #require(error).localizedDescription
+        #expect(broker.isRunning)
+        #expect(message.contains("may have refused the login"))
+        #expect(!message.contains("(") && !message.contains("s3cret"))
     }
 
     @Test func `notices a lost broker and connects again`() async throws {

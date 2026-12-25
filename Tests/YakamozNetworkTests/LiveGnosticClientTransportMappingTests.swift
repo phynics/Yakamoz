@@ -352,6 +352,34 @@ struct LiveGnosticClientTransportMappingTests {
         #expect(LiveGnosticClientTransport.callError(GnosticTurnClientError.timelineUnavailable(UUID())).isTargetMissing)
     }
 
+    // MARK: - Connection errors (issue #67)
+
+    private func connectionMessage(_ error: any Error, username: String? = nil, password: String? = nil) -> String {
+        LiveGnosticClientTransport.connectionError(error, NetworkBrokerConfiguration(
+            host: "h", port: 1883, namespace: "n", identity: "i", username: username, password: password, isEnabled: true
+        )).localizedDescription
+    }
+
+    @Test(arguments: [
+        GnosticConsumerSessionError.brokerUnreachable("did not come online within 5.0 seconds"),
+        .connectionFailed(#"network(error: NIOCore.IOError(errnoCode: 61), reason: "connect")"#),
+    ])
+    func `a connection error has no Swift syntax and names a refused login`(error: GnosticConsumerSessionError) {
+        let anonymous = connectionMessage(error)
+        #expect(!anonymous.contains("(") && !anonymous.contains("\""))
+        #expect(!anonymous.contains("login"))
+        #expect(connectionMessage(error, username: "operator").contains("may have refused the login"))
+        let withPassword = connectionMessage(error, username: "operator", password: "s3cret")
+        #expect(withPassword.contains("may have refused the login"))
+        #expect(!withPassword.contains("s3cret"))
+    }
+
+    @Test func `credentials that never left this Mac were not refused by the broker`() {
+        let message = connectionMessage(GnosticConsumerSessionError.invalidCredentials, password: "s3cret")
+        #expect(message.contains("A broker password requires a username."))
+        #expect(!message.contains("refused"))
+    }
+
     @Test func `an unknown update keeps its sequence`() {
         // The cursor must move past it, or every later update looks like a gap.
         #expect(LiveGnosticClientTransport.turnUpdate(TurnUpdate(sequence: 9, kind: "me.atkn.gnostic.something.new"))

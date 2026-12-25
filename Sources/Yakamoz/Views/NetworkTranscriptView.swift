@@ -1,4 +1,3 @@
-import MarkdownUI
 import SwiftUI
 import YakamozNetwork
 
@@ -51,7 +50,7 @@ private struct NetworkTurnView: View {
             }
 
             ForEach(turn.pendingPermissions) { permission in
-                NetworkPermissionView(permission: permission) { approved in
+                NetworkPermissionView(permission: permission, isAnswerSent: model.isAnswerSent(permission, in: turn.id)) { approved in
                     Task { await model.answer(permission, in: turn.id, approved: approved) }
                 }
                 .disabled(turn.isStopping)
@@ -74,7 +73,7 @@ private struct NetworkTurnView: View {
     private func segment(_ segment: NetworkTurnSegment) -> some View {
         switch segment {
         case let .text(text):
-            Markdown(text).textSelection(.enabled)
+            AnswerTextView(text: text, isRunning: turn.phase == .running)
         case let .thought(text):
             DisclosureGroup("Thinking") {
                 Text(text)
@@ -161,15 +160,20 @@ private struct NetworkPlanView: View {
 
 private struct NetworkPermissionView: View {
     let permission: NetworkTurnPermission
+    let isAnswerSent: Bool
     let onAnswer: (Bool) -> Void
 
     var body: some View {
         HStack(spacing: 12) {
             Label(permission.title, systemImage: "hand.raised")
             Spacer(minLength: 0)
-            Button("Deny") { onAnswer(false) }
-            Button("Allow") { onAnswer(true) }
-                .buttonStyle(.borderedProminent)
+            if isAnswerSent {
+                Text("Answer sent").foregroundStyle(.secondary)
+            } else {
+                Button("Deny") { onAnswer(false) }
+                Button("Allow") { onAnswer(true) }
+                    .buttonStyle(.borderedProminent)
+            }
         }
         .padding(10)
         .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
