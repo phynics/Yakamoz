@@ -55,12 +55,12 @@ public struct NetworkCompatibility: Hashable, Sendable {
     }
 }
 
-/// Current health of the backend bound to an Ascendant.
+/// Current health of the backend bound to a Runtime.
 ///
-/// Health is independent of routability: a failed backend keeps its Ascendant
+/// Health is independent of routability: a failed backend keeps its Runtime
 /// and Timeline relationships available for a bounded reconstruction attempt.
 public enum NetworkBackendHealth: String, Sendable, Hashable, CaseIterable {
-    /// The backend is bound and serving its Ascendant.
+    /// The backend is bound and serving its Runtime.
     case healthy
     /// The backend can no longer serve; reconstruction may be attempted.
     case failed
@@ -121,15 +121,15 @@ public enum NetworkWorkspaceEffectiveStatus: String, Sendable, Hashable, CaseIte
     }
 }
 
-/// A discovered, remotely hosted Ascendant identity.
-public struct NetworkAscendant: Identifiable, Hashable, Sendable {
+/// A discovered, remotely hosted Runtime identity.
+public struct NetworkRuntime: Identifiable, Hashable, Sendable {
     /// The provider-scoped catalog identity.
     public let key: NetworkObjectKey
     /// The display name.
     public let name: String
-    /// The Ascendant's public description.
+    /// The Runtime's public description.
     public let summary: String
-    /// Stable namespaced capabilities the Ascendant advertises.
+    /// Stable namespaced capabilities the Runtime advertises.
     public let capabilities: [String]
     /// Current health of the bound backend.
     public let backendHealth: NetworkBackendHealth
@@ -180,8 +180,8 @@ public struct NetworkTimelineRef: Identifiable, Hashable, Sendable {
     public let isArchived: Bool
     /// Whether the timeline is private.
     public let isPrivate: Bool
-    /// The Ascendant this timeline is attached to, when advertised.
-    public let attachedAscendantID: UUID?
+    /// The Runtime this timeline is attached to, when advertised.
+    public let runtimeInstanceID: UUID?
     /// Workspaces this timeline is attached to.
     public let attachedWorkspaceIDs: [UUID]
     /// Origin of the advertisement.
@@ -196,7 +196,7 @@ public struct NetworkTimelineRef: Identifiable, Hashable, Sendable {
         title: String,
         isArchived: Bool,
         isPrivate: Bool,
-        attachedAscendantID: UUID?,
+        runtimeInstanceID: UUID?,
         attachedWorkspaceIDs: [UUID],
         provenance: NetworkProvenance,
         compatibility: NetworkCompatibility
@@ -205,7 +205,7 @@ public struct NetworkTimelineRef: Identifiable, Hashable, Sendable {
         self.title = title
         self.isArchived = isArchived
         self.isPrivate = isPrivate
-        self.attachedAscendantID = attachedAscendantID
+        self.runtimeInstanceID = runtimeInstanceID
         self.attachedWorkspaceIDs = attachedWorkspaceIDs
         self.provenance = provenance
         self.compatibility = compatibility
@@ -262,14 +262,14 @@ public struct NetworkWorkspaceRef: Identifiable, Hashable, Sendable {
 
 /// A single discovered network object, whichever kind it is.
 public enum DiscoveredNetworkObject: Hashable, Sendable {
-    case ascendant(NetworkAscendant)
+    case runtime(NetworkRuntime)
     case timeline(NetworkTimelineRef)
     case workspace(NetworkWorkspaceRef)
 
     /// The provider-scoped identity of the discovered object.
     public var key: NetworkObjectKey {
         switch self {
-        case let .ascendant(value): value.key
+        case let .runtime(value): value.key
         case let .timeline(value): value.key
         case let .workspace(value): value.key
         }
@@ -278,7 +278,7 @@ public enum DiscoveredNetworkObject: Hashable, Sendable {
     /// A stable label used for deterministic ordering in the browser.
     public var sortName: String {
         switch self {
-        case let .ascendant(value): value.name
+        case let .runtime(value): value.name
         case let .timeline(value): value.title
         case let .workspace(value): value.uri
         }

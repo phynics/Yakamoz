@@ -236,7 +236,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
     /// mapping against recorded `NetworkCatalogEntry` fixtures without a broker.
     static func map(_ entry: NetworkCatalogEntry) -> DiscoveredNetworkObject? {
         if entry.objectType == GnosticObjectType.runtimeInstance {
-            return .ascendant(runtimeInstance(from: entry))
+            return .runtime(runtimeInstance(from: entry))
         }
         if entry.objectType == GnosticObjectType.timeline {
             return .timeline(timeline(from: entry))
@@ -252,10 +252,9 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
         return nil
     }
 
-    /// Maps a Runtime instance onto the Ascendant UI model until #39 replaces that model.
-    private static func runtimeInstance(from entry: NetworkCatalogEntry) -> NetworkAscendant {
+    private static func runtimeInstance(from entry: NetworkCatalogEntry) -> NetworkRuntime {
         let snapshot = entry.runtimeInstance
-        return NetworkAscendant(
+        return NetworkRuntime(
             key: key(for: entry),
             name: snapshot?.name ?? entry.name,
             summary: "",
@@ -275,7 +274,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
             title: snapshot?.title ?? entry.name,
             isArchived: snapshot?.isArchived ?? false,
             isPrivate: snapshot?.isPrivate ?? false,
-            attachedAscendantID: snapshot?.runtimeInstanceID,
+            runtimeInstanceID: snapshot?.runtimeInstanceID,
             attachedWorkspaceIDs: snapshot?.attachedWorkspaceIDs ?? [],
             provenance: NetworkProvenance(providerID: entry.providerID, nodeID: snapshot?.nodeID),
             compatibility: compatibility(for: entry)

@@ -51,7 +51,7 @@ struct ContentView: View {
         }
     }
 
-    /// Timelines open the network chat; Ascendants and Workspaces open
+    /// Timelines open the network chat; Runtimes and Workspaces open
     /// detail surfaces whose timeline links route back through the sidebar selection.
     @ViewBuilder
     private func networkDetail(
@@ -67,9 +67,9 @@ struct ContentView: View {
                 // provider ID, and the view must keep the draft.
                 .id(key.objectID)
                 .onChange(of: session.currentKey(for: key)) { openTimeline($1) }
-        case let .ascendant(key):
-            NetworkAscendantDetailView(key: key, session: session, onOpenTimeline: openTimeline)
-                .onChange(of: session.currentKey(for: key)) { selection = .network(.ascendant($1)) }
+        case let .runtime(key):
+            NetworkRuntimeDetailView(key: key, session: session, onOpenTimeline: openTimeline)
+                .onChange(of: session.currentKey(for: key)) { selection = .network(.runtime($1)) }
         case let .workspace(key):
             NetworkWorkspaceDetailView(key: key, session: session, onOpenTimeline: openTimeline)
                 .onChange(of: session.currentKey(for: key)) { selection = .network(.workspace($1)) }

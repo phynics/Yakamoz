@@ -69,7 +69,7 @@ public final class MainActorToolApprover: ToolApprovalPolicy {
     }
 
     /// Enqueues an approval request that did not originate from `ToolRouter` — e.g. a
-    /// remote Ascendant's permission request arriving on a network Turn — and suspends
+    /// remote Runtime's permission request arriving on a network Turn — and suspends
     /// until the UI resolves it, exactly like ``requestApproval(tool:arguments:)``.
     ///
     /// The same banner renders the request, so remote and local approvals share one UX.

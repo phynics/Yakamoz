@@ -53,14 +53,14 @@ public enum NetworkEntityStatus: Equatable, Sendable {
         return "Its Node advertised an unusable object for protocol \(major)."
     }
 
-    /// Resolves the status of an Ascendant.
-    public static func of(_ ascendant: NetworkAscendant, isOffline: Bool) -> NetworkEntityStatus {
-        if !ascendant.compatibility.isCompatible {
-            return .incompatible(protocolMajor: ascendant.compatibility.protocolMajor)
+    /// Resolves the status of a Runtime.
+    public static func of(_ runtime: NetworkRuntime, isOffline: Bool) -> NetworkEntityStatus {
+        if !runtime.compatibility.isCompatible {
+            return .incompatible(protocolMajor: runtime.compatibility.protocolMajor)
         }
         if isOffline { return .offline }
-        if ascendant.backendHealth == .failed {
-            return .degraded("The Ascendant's backend has failed; its Node may be reconstructing it.")
+        if runtime.backendHealth == .failed {
+            return .degraded("The Runtime's backend has failed; its Node may be reconstructing it.")
         }
         return .live
     }
@@ -228,9 +228,9 @@ public extension NetworkCatalogState {
         sortedTimelines.filter { $0.attachedWorkspaceIDs.contains(workspace.key.objectID) }
     }
 
-    /// The Ascendant a timeline is attached to, when it is listed under the same provider.
-    func ascendant(for timeline: NetworkTimelineRef) -> NetworkAscendant? {
-        guard let ascendantID = timeline.attachedAscendantID else { return nil }
-        return ascendants[NetworkObjectKey(objectID: ascendantID, providerID: timeline.key.providerID)]
+    /// The Runtime a timeline is attached to, when it is listed under the same provider.
+    func runtime(for timeline: NetworkTimelineRef) -> NetworkRuntime? {
+        guard let runtimeID = timeline.runtimeInstanceID else { return nil }
+        return runtimes[NetworkObjectKey(objectID: runtimeID, providerID: timeline.key.providerID)]
     }
 }

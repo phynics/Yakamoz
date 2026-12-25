@@ -158,7 +158,7 @@ struct NetworkClientSessionTests {
         await session.start()
         await session.stop()
         await session.start()
-        await transport.emit(.discovered(.ascendant(TestEntities.ascendant(key: TestEntities.key(UUID()), name: "A"))))
+        await transport.emit(.discovered(.runtime(TestEntities.runtime(key: TestEntities.key(UUID()), name: "A"))))
         try await eventually("the object") { !session.catalog.isEmpty }
     }
 
@@ -169,9 +169,9 @@ struct NetworkClientSessionTests {
         let old = TestEntities.key(id, provider: "before")
         let new = TestEntities.key(id, provider: "after")
         await session.start()
-        await session.ingest(.discovered(.ascendant(TestEntities.ascendant(key: old, name: "Agent"))))
+        await session.ingest(.discovered(.runtime(TestEntities.runtime(key: old, name: "Agent"))))
         session.openSession(old)
-        await session.ingest(.discovered(.ascendant(TestEntities.ascendant(key: new, name: "Agent"))))
+        await session.ingest(.discovered(.runtime(TestEntities.runtime(key: new, name: "Agent"))))
         #expect(session.currentKey(for: old) == old)
         await session.ingest(.providerEvicted(providerID: "before"))
         #expect(session.currentKey(for: old) == new)
@@ -199,7 +199,7 @@ struct NetworkClientSessionTests {
         let transport = FakeGnosticTransport()
         let session = makeSession(transport: transport)
         await session.start()
-        await transport.emit(.discovered(.ascendant(TestEntities.ascendant(key: TestEntities.key(UUID()), name: "A"))))
+        await transport.emit(.discovered(.runtime(TestEntities.runtime(key: TestEntities.key(UUID()), name: "A"))))
         try await eventually("the object") { !session.catalog.isEmpty }
         await session.reconnect()
         try await eventually("the reset") { session.catalog.isEmpty }
@@ -238,7 +238,7 @@ struct NetworkClientSessionTests {
     func stopEmptiesCatalog() async {
         let session = makeSession(transport: FakeGnosticTransport())
         await session.start()
-        await session.ingest(.discovered(.ascendant(TestEntities.ascendant(key: TestEntities.key(UUID()), name: "A"))))
+        await session.ingest(.discovered(.runtime(TestEntities.runtime(key: TestEntities.key(UUID()), name: "A"))))
         #expect(!session.catalog.isEmpty)
         await session.stop()
         #expect(session.catalog.isEmpty)
@@ -349,10 +349,10 @@ struct NetworkClientSessionTests {
         await session.start()
         let key = TestEntities.key(UUID())
 
-        await session.ingest(.discovered(.ascendant(TestEntities.ascendant(key: key, name: "Ada"))))
+        await session.ingest(.discovered(.runtime(TestEntities.runtime(key: key, name: "Ada"))))
         await session.ingest(.deadvertised(key))
 
-        #expect(session.catalog.ascendants[key] == nil)
+        #expect(session.catalog.runtimes[key] == nil)
     }
 
     @Test("Advertise and deadvertise arrive through the live event stream")
@@ -362,13 +362,13 @@ struct NetworkClientSessionTests {
         await session.start()
         let key = TestEntities.key(UUID())
 
-        await transport.emit(.discovered(.ascendant(TestEntities.ascendant(key: key, name: "Ada"))))
-        await waitUntil { session.catalog.ascendants[key] != nil }
-        #expect(session.catalog.ascendants[key] != nil)
+        await transport.emit(.discovered(.runtime(TestEntities.runtime(key: key, name: "Ada"))))
+        await waitUntil { session.catalog.runtimes[key] != nil }
+        #expect(session.catalog.runtimes[key] != nil)
 
         await transport.emit(.deadvertised(key))
-        await waitUntil { session.catalog.ascendants[key] == nil }
-        #expect(session.catalog.ascendants[key] == nil)
+        await waitUntil { session.catalog.runtimes[key] == nil }
+        #expect(session.catalog.runtimes[key] == nil)
     }
 
     @Test("An open session is retained after the object is deadvertised")
@@ -377,12 +377,12 @@ struct NetworkClientSessionTests {
         let session = makeSession(transport: transport)
         await session.start()
         let key = TestEntities.key(UUID())
-        await session.ingest(.discovered(.ascendant(TestEntities.ascendant(key: key, name: "Ada"))))
+        await session.ingest(.discovered(.runtime(TestEntities.runtime(key: key, name: "Ada"))))
 
         session.openSession(key)
         await session.ingest(.deadvertised(key))
 
-        #expect(session.catalog.ascendants[key] == nil)
+        #expect(session.catalog.runtimes[key] == nil)
         #expect(session.openSessions[key] != nil)
 
         session.closeSession(key)

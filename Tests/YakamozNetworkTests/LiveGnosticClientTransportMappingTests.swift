@@ -43,7 +43,7 @@ struct LiveGnosticClientTransportMappingTests {
 
     @Test("A Timeline advertisement maps its attachments")
     func mapsTimeline() {
-        let ascendantID = UUID()
+        let runtimeID = UUID()
         let workspaceID = UUID()
         let mapped = LiveGnosticClientTransport.map(
             entry(
@@ -54,7 +54,7 @@ struct LiveGnosticClientTransportMappingTests {
                     title: "Release plan",
                     isArchived: true,
                     isPrivate: true,
-                    runtimeInstanceID: ascendantID,
+                    runtimeInstanceID: runtimeID,
                     attachedWorkspaceIDs: [workspaceID],
                     createdAt: .now,
                     updatedAt: .now
@@ -69,7 +69,7 @@ struct LiveGnosticClientTransportMappingTests {
         #expect(timeline.title == "Release plan")
         #expect(timeline.isArchived)
         #expect(timeline.isPrivate)
-        #expect(timeline.attachedAscendantID == ascendantID)
+        #expect(timeline.runtimeInstanceID == runtimeID)
         #expect(timeline.attachedWorkspaceIDs == [workspaceID])
     }
 
@@ -86,7 +86,7 @@ struct LiveGnosticClientTransportMappingTests {
         #expect(timeline.title == "timeline-object")
         #expect(!timeline.isArchived)
         #expect(!timeline.isPrivate)
-        #expect(timeline.attachedAscendantID == nil)
+        #expect(timeline.runtimeInstanceID == nil)
         #expect(timeline.attachedWorkspaceIDs.isEmpty)
     }
 
@@ -160,15 +160,15 @@ struct LiveGnosticClientTransportMappingTests {
             )
         )
 
-        guard case let .ascendant(ascendant) = mapped else {
-            Issue.record("expected an ascendant, got \(String(describing: mapped))")
+        guard case let .runtime(runtime) = mapped else {
+            Issue.record("expected a runtime, got \(String(describing: mapped))")
             return
         }
-        #expect(ascendant.compatibility.protocolMajor == GnosticProtocol.currentMajor + 1)
-        #expect(!ascendant.compatibility.isCompatible)
+        #expect(runtime.compatibility.protocolMajor == GnosticProtocol.currentMajor + 1)
+        #expect(!runtime.compatibility.isCompatible)
     }
 
-    @Test("A Runtime instance maps onto the Ascendant UI model, as a live Node advertises it")
+    @Test("A Runtime instance maps as a live Node advertises it")
     func mapsRuntimeInstance() {
         let objectID = UUID()
         let nodeID = UUID()
@@ -190,23 +190,23 @@ struct LiveGnosticClientTransportMappingTests {
             )
         )
 
-        guard case let .ascendant(ascendant) = mapped else {
-            Issue.record("expected an ascendant, got \(String(describing: mapped))")
+        guard case let .runtime(runtime) = mapped else {
+            Issue.record("expected a runtime, got \(String(describing: mapped))")
             return
         }
-        #expect(ascendant.key == NetworkObjectKey(objectID: objectID, providerID: providerID))
-        #expect(ascendant.name == "gnostic-pk-runtime")
-        #expect(ascendant.summary.isEmpty)
+        #expect(runtime.key == NetworkObjectKey(objectID: objectID, providerID: providerID))
+        #expect(runtime.name == "gnostic-pk-runtime")
+        #expect(runtime.summary.isEmpty)
         // ACP capabilities are a nested object, not the retired Gnostic capability list.
-        #expect(ascendant.capabilities.isEmpty)
-        #expect(ascendant.backendHealth == .healthy)
-        #expect(ascendant.backendKind == "local-command")
-        #expect(ascendant.backendVersion == "0.5.0")
-        #expect(ascendant.provenance.nodeID == nodeID)
-        #expect(ascendant.compatibility.isCompatible)
+        #expect(runtime.capabilities.isEmpty)
+        #expect(runtime.backendHealth == .healthy)
+        #expect(runtime.backendKind == "local-command")
+        #expect(runtime.backendVersion == "0.5.0")
+        #expect(runtime.provenance.nodeID == nodeID)
+        #expect(runtime.compatibility.isCompatible)
     }
 
-    @Test("A Timeline's attachedAscendantID finds the Runtime instance that operates it")
+    @Test("A Timeline's runtimeInstanceID finds the Runtime instance that operates it")
     func timelineFindsItsRuntimeInstance() throws {
         let runtimeID = UUID()
         let runtime = try #require(LiveGnosticClientTransport.map(
@@ -230,7 +230,7 @@ struct LiveGnosticClientTransportMappingTests {
         catalog.apply(.discovered(timeline))
 
         let listed = try #require(catalog.sortedTimelines.first)
-        #expect(catalog.ascendant(for: listed)?.key.objectID == runtimeID)
+        #expect(catalog.runtime(for: listed)?.key.objectID == runtimeID)
     }
 
     @Test("The module's supported major is the pinned Gnostic's, and it is major 3")

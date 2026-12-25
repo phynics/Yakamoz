@@ -49,7 +49,7 @@ struct AgentSidebarView: View {
             }
 
             if let networkSettings, networkSettings.isEnabled, let networkSession {
-                NetworkSidebarSection(session: networkSession, selection: selection)
+                NetworkSidebarSection(session: networkSession)
             }
         }
         .animation(.default, value: conversations.map(\.id))

@@ -18,8 +18,8 @@ struct NetworkChatView: View {
         return timeline
     }
 
-    private var ascendant: NetworkAscendant? {
-        timeline.flatMap { session.catalog.ascendant(for: $0) }
+    private var runtime: NetworkRuntime? {
+        timeline.flatMap { session.catalog.runtime(for: $0) }
     }
 
     private var availability: NetworkChatAvailability {
@@ -28,7 +28,7 @@ struct NetworkChatView: View {
             connection: session.state,
             status: .of(timeline, isOffline: !session.isLive(key)),
             isArchived: timeline.isArchived,
-            hasRuntime: ascendant != nil
+            hasRuntime: runtime != nil
         )
     }
 
@@ -63,7 +63,7 @@ struct NetworkChatView: View {
             )
         }
         .navigationTitle(timeline?.title ?? "Network Timeline")
-        .navigationSubtitle(ascendant.map { "Network · \($0.name)" } ?? "Network")
+        .navigationSubtitle(runtime.map { "Network · \($0.name)" } ?? "Network")
         .toolbar {
             if let workspaceController, timeline != nil {
                 ToolbarItem(placement: .automatic) {

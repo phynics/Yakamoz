@@ -15,7 +15,7 @@ struct SnapshotScene {
         SnapshotScene(name: "chat-empty") { await chat(FixtureNetworkTransport(objects: objects, page: .init(entries: []))) },
         SnapshotScene(name: "sidebar", size: CGSize(width: 280, height: 420)) {
             let session = await Self.session(running)
-            return AnyView(List { NetworkSidebarSection(session: session, selection: nil) }.listStyle(.sidebar))
+            return AnyView(List { NetworkSidebarSection(session: session) }.listStyle(.sidebar))
         },
     ]
 
@@ -29,14 +29,14 @@ struct SnapshotScene {
     private static let compatible = NetworkCompatibility(protocolMajor: 3, isCompatible: true)
 
     private static let objects: [DiscoveredNetworkObject] = [
-        .ascendant(NetworkAscendant(
+        .runtime(NetworkRuntime(
             key: .init(objectID: runtimeID, providerID: provider), name: "Fixture Agent", summary: "",
             capabilities: [], backendHealth: .healthy, backendKind: nil, backendVersion: nil,
             provenance: .init(providerID: provider), compatibility: compatible
         )),
         .timeline(NetworkTimelineRef(
             key: timelineKey, title: "Fix the build", isArchived: false, isPrivate: false,
-            attachedAscendantID: runtimeID, attachedWorkspaceIDs: [],
+            runtimeInstanceID: runtimeID, attachedWorkspaceIDs: [],
             provenance: .init(providerID: provider), compatibility: compatible
         )),
     ]

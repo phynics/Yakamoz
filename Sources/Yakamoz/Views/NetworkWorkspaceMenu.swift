@@ -103,7 +103,7 @@ struct NetworkWorkspaceMenu: View {
             }
         } message: {
             if let workspace = pendingAttach {
-                Text("The remote Ascendant will be able to use its tools (\(workspace.trustLevel.displayName.lowercased())) during turns on this timeline.")
+                Text("The remote Runtime will be able to use its tools (\(workspace.trustLevel.displayName.lowercased())) during turns on this timeline.")
             }
         }
         .errorAlert("Couldn't Update Workspace", message: $controller.errorMessage)

@@ -7,11 +7,11 @@ struct NetworkDisplayTests {
     // MARK: - Entity status
 
     @Test("Incompatibility outranks offline, which outranks a failed backend")
-    func ascendantStatusPrecedence() {
+    func runtimeStatusPrecedence() {
         let key = TestEntities.key(UUID())
-        let failedIncompatible = TestEntities.ascendant(key: key, name: "Ada", health: .failed, compatible: false)
-        let failed = TestEntities.ascendant(key: key, name: "Ada", health: .failed)
-        let healthy = TestEntities.ascendant(key: key, name: "Ada")
+        let failedIncompatible = TestEntities.runtime(key: key, name: "Ada", health: .failed, compatible: false)
+        let failed = TestEntities.runtime(key: key, name: "Ada", health: .failed)
+        let healthy = TestEntities.runtime(key: key, name: "Ada")
 
         #expect(NetworkEntityStatus.of(failedIncompatible, isOffline: true) == .incompatible(protocolMajor: 2))
         #expect(NetworkEntityStatus.of(failed, isOffline: true) == .offline)
@@ -98,7 +98,7 @@ struct NetworkDisplayTests {
             title: "Attached",
             isArchived: false,
             isPrivate: false,
-            attachedAscendantID: nil,
+            runtimeInstanceID: nil,
             attachedWorkspaceIDs: [workspaceID],
             provenance: NetworkProvenance(providerID: "p1"),
             compatibility: TestEntities.compatibility()
@@ -108,7 +108,7 @@ struct NetworkDisplayTests {
             title: "Detached",
             isArchived: false,
             isPrivate: false,
-            attachedAscendantID: nil,
+            runtimeInstanceID: nil,
             attachedWorkspaceIDs: [UUID()],
             provenance: NetworkProvenance(providerID: "p2"),
             compatibility: TestEntities.compatibility()
@@ -121,16 +121,16 @@ struct NetworkDisplayTests {
         #expect(catalog.timelines(attachedTo: workspace).map(\.title) == ["Attached"])
     }
 
-    @Test("A timeline resolves its Ascendant only under the same provider")
-    func ascendantForTimeline() {
-        let ascendantID = UUID()
-        let ascendant = TestEntities.ascendant(key: TestEntities.key(ascendantID, provider: "p1"), name: "Ada")
-        let timeline = TestEntities.timeline(key: TestEntities.key(UUID(), provider: "p1"), title: "T", attachedAscendantID: ascendantID)
-        let foreign = TestEntities.timeline(key: TestEntities.key(UUID(), provider: "p2"), title: "F", attachedAscendantID: ascendantID)
+    @Test("A timeline resolves its Runtime only under the same provider")
+    func runtimeForTimeline() {
+        let runtimeID = UUID()
+        let runtime = TestEntities.runtime(key: TestEntities.key(runtimeID, provider: "p1"), name: "Ada")
+        let timeline = TestEntities.timeline(key: TestEntities.key(UUID(), provider: "p1"), title: "T", runtimeInstanceID: runtimeID)
+        let foreign = TestEntities.timeline(key: TestEntities.key(UUID(), provider: "p2"), title: "F", runtimeInstanceID: runtimeID)
         var catalog = NetworkCatalogState()
-        catalog.apply(.discovered(.ascendant(ascendant)))
+        catalog.apply(.discovered(.runtime(runtime)))
 
-        #expect(catalog.ascendant(for: timeline)?.name == "Ada")
-        #expect(catalog.ascendant(for: foreign) == nil)
+        #expect(catalog.runtime(for: timeline)?.name == "Ada")
+        #expect(catalog.runtime(for: foreign) == nil)
     }
 }
