@@ -5,7 +5,8 @@ import Testing
 struct NetworkTurnDisplayTests {
     private func notice(_ phase: NetworkTranscriptTurn.Phase) -> NetworkTurnNotice? {
         NetworkTranscriptTurn(
-            id: "1", prompt: "", segments: [], tools: [], plans: [], pendingPermissions: [], phase: phase
+            id: "1", prompt: "", segments: [], tools: [], plans: [], pendingPermissions: [], phase: phase,
+            startedAt: .now, isStopping: false
         ).notice
     }
 

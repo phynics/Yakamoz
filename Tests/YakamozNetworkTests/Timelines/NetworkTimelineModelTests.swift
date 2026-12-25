@@ -251,4 +251,31 @@ struct NetworkTimelineModelTests {
         #expect(model.hasLoadedHistory)
         #expect(model.errorMessage == nil)
     }
+
+    @Test func `stops only once and only when the terminal update arrives`() async throws {
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        await model.cancel("one")
+        await model.cancel("one")
+        #expect(transport.calls.count { $0 == .cancel("one") } == 1)
+        #expect(model.turns[0].phase == .running)
+        #expect(model.turns[0].isStopping)
+        transport.emit(.init(sequence: 1, outcome: .cancelled), for: "one")
+        try await eventually("the end") { model.turns[0].phase == .ended(.cancelled) }
+        #expect(!model.turns[0].isStopping)
+    }
+
+    @Test(arguments: [Result<Bool, NetworkCallError>.success(false), .failure(.init(reasonCode: "callTimedOut"))])
+    func `a cancellation without effect can be repeated`(result: Result<Bool, NetworkCallError>) async throws {
+        transport.cancelResult = result
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        await model.cancel("one")
+        #expect(!model.turns[0].isStopping)
+        #expect(model.errorMessage != nil)
+        transport.cancelResult = .success(true)
+        await model.cancel("one")
+        #expect(model.turns[0].isStopping)
+        #expect(model.errorMessage == nil)
+    }
 }

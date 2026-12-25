@@ -59,8 +59,10 @@ private struct NetworkTurnView: View {
             if turn.phase == .running, turn.pendingPermissions.isEmpty {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
-                    Text("Working…").foregroundStyle(.secondary)
+                    Text(turn.isStopping ? "Stopping…" : "Working…")
+                    Text(turn.startedAt, style: .timer).monospacedDigit()
                 }
+                .foregroundStyle(.secondary)
             }
 
             if let notice = turn.notice { noticeView(notice) }

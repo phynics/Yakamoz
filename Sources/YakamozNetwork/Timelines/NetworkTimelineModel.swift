@@ -19,6 +19,9 @@ public struct NetworkTranscriptTurn: Sendable, Equatable, Identifiable {
     public let plans: [NetworkTurnPlan]
     public let pendingPermissions: [NetworkTurnPermission]
     public let phase: Phase
+    public let startedAt: Date
+    /// The Node accepted a cancellation, and the Runtime did not stop yet.
+    public let isStopping: Bool
 }
 
 /// The transcript and the actions of one open Timeline.
@@ -32,6 +35,8 @@ public final class NetworkTimelineModel {
         /// The message, if this client sent it. A prompt from history can be cut, and the
         /// Node refuses the same Turn ID with a different message.
         let sentPrompt: String?
+        let startedAt: Date
+        var isStopping = false
         var state = NetworkTurnState()
         var end: NetworkTurnRunEnd?
     }
@@ -91,7 +96,8 @@ public final class NetworkTimelineModel {
                 id: past.id, prompt: past.prompt,
                 segments: past.answer.isEmpty ? [] : [.text(past.answer)],
                 tools: [], plans: [], pendingPermissions: [],
-                phase: past.outcome.map { .ended($0) } ?? .running
+                phase: past.outcome.map { .ended($0) } ?? .running,
+                startedAt: past.timestamp, isStopping: false
             )
         }
         let prompt = past.prompt.utf8.count > turn.prompt.utf8.count ? past.prompt : turn.prompt
@@ -123,7 +129,8 @@ public final class NetworkTimelineModel {
         let isEnded = if case .ended = phase { true } else { false }
         return NetworkTranscriptTurn(
             id: id, prompt: prompt, segments: segments, tools: state.tools,
-            plans: state.plans, pendingPermissions: isEnded ? [] : state.pendingPermissions, phase: phase
+            plans: state.plans, pendingPermissions: isEnded ? [] : state.pendingPermissions, phase: phase,
+            startedAt: turn.startedAt, isStopping: turn.isStopping && !isEnded
         )
     }
 
@@ -213,7 +220,7 @@ public final class NetworkTimelineModel {
     private func follow(_ turn: NetworkHistoryTurn) {
         // A history read can end after `detach()`.
         guard tasks[turn.id] == nil, !isDetached else { return }
-        start(turn.id, prompt: followed[turn.id]?.sentPrompt, shownPrompt: turn.prompt)
+        start(turn.id, prompt: followed[turn.id]?.sentPrompt, shownPrompt: turn.prompt, startedAt: turn.timestamp)
     }
 
     // MARK: - Turns
@@ -248,10 +255,15 @@ public final class NetworkTimelineModel {
 
     /// Asks the Node to stop the Turn. The Turn ends when its terminal update arrives.
     public func cancel(_ turnID: String) async {
+        guard followed[turnID]?.isStopping == false else { return }
+        actionError = nil
+        followed[turnID]?.isStopping = true
         do {
-            let accepted = try await transport.cancelTurn(address(turnID))
-            if !accepted { actionError = "The Turn had already ended." }
+            guard try await !transport.cancelTurn(address(turnID)) else { return }
+            followed[turnID]?.isStopping = false
+            actionError = "The Turn had already ended."
         } catch {
+            followed[turnID]?.isStopping = false
             actionError = "The Node did not confirm the cancellation. \(error.localizedDescription)"
         }
     }
@@ -278,13 +290,14 @@ public final class NetworkTimelineModel {
         NetworkTurnAddress(timelineID: timelineID, clientTurnID: turnID)
     }
 
-    private func start(_ turnID: String, prompt: String?, shownPrompt: String) {
+    private func start(_ turnID: String, prompt: String?, shownPrompt: String, startedAt: Date = .now) {
         if followed[turnID] == nil {
-            followed[turnID] = FollowedTurn(prompt: shownPrompt, sentPrompt: prompt)
+            followed[turnID] = FollowedTurn(prompt: shownPrompt, sentPrompt: prompt, startedAt: startedAt)
             followedOrder.append(turnID)
         }
         let mayHaveStarted = if case .observationLost = followed[turnID]?.end { true } else { false }
         followed[turnID]?.end = nil
+        followed[turnID]?.isStopping = false
         let state = followed[turnID]?.state ?? NetworkTurnState()
         let address = address(turnID)
         let runner = runner

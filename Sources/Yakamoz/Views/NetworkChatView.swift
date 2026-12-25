@@ -58,6 +58,7 @@ struct NetworkChatView: View {
             ComposerView(
                 text: $draft,
                 isSending: runningTurn != nil,
+                isStopping: runningTurn?.isStopping == true,
                 onSend: send,
                 onCancel: { if let runningTurn { Task { await model.cancel(runningTurn.id) } } },
                 focusToken: composerFocusToken,

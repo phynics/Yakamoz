@@ -5,8 +5,9 @@
 #
 #   Scripts/node-harness.sh <command> [arguments]
 #
-# The command gets YAKAMOZ_E2E_PORT and YAKAMOZ_E2E_MOSQUITTO, and the same names with the
-# prefix TEST_RUNNER_, which xcodebuild passes to the tests.
+# The command gets YAKAMOZ_E2E_PORT, YAKAMOZ_E2E_MOSQUITTO, YAKAMOZ_E2E_GNOSTIC and
+# YAKAMOZ_E2E_CONFIG, and the same names with the prefix TEST_RUNNER_, which xcodebuild
+# passes to the tests.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -97,7 +98,9 @@ done
 printf 'node-harness: Node ready on port %s; logs in %s\n' "$port" "$run"
 
 export YAKAMOZ_E2E_PORT=$port YAKAMOZ_E2E_MOSQUITTO=$mosquitto
+export YAKAMOZ_E2E_GNOSTIC="$work/gnostic-build/debug/gnostic" YAKAMOZ_E2E_CONFIG="$run/config.json"
 export TEST_RUNNER_YAKAMOZ_E2E_PORT=$port TEST_RUNNER_YAKAMOZ_E2E_MOSQUITTO=$mosquitto
+export TEST_RUNNER_YAKAMOZ_E2E_GNOSTIC=$YAKAMOZ_E2E_GNOSTIC TEST_RUNNER_YAKAMOZ_E2E_CONFIG=$YAKAMOZ_E2E_CONFIG
 status=0
 "$@" || status=$?
 ((status == 0)) || printf 'node-harness: the command failed; see %s/node.log\n' "$run" >&2
