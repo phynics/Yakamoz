@@ -17,6 +17,10 @@ struct AnswerMarkdownTests {
         ("![](http://a) ![ ](http://b)", "[Image](http://a) [Image](http://b)"),
         ("\\\\![a](http://a)", "\\\\[a](http://a)"),
         ("[![badge](http://i \"t\")](http://h) [![](http://i)][r]\n\n[r]: http://r", "[badge](http://h) [Image][r]\n\n[r]: http://r"),
+        ("[![Build status](http://i) passing](http://h)", "[Build status passing](http://h)"),
+        ("[see ![a](http://i) and ![b](<http://j k> 't')](http://h) ![c](http://c)", "[see a and b](http://h) [c](http://c)"),
+        ("[![b](http://i/a_(b).svg)](http://h) ![d](http://i/a_(b).svg)", "[b](http://h) [d](http://i/a_(b).svg)"),
+        ("[![r]](http://h) [text] ![x \\] y](http://x)\n\n[r]: http://r", "[r](http://h) [text] [x \\] y](http://x)\n\n[r]: http://r"),
     ])
     func imagesBecomeLinks(markdown: String, expected: String) {
         #expect(link(markdown) == expected)

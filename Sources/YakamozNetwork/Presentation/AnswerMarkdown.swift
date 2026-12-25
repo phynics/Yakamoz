@@ -26,26 +26,82 @@ public enum AnswerMarkdown {
         marked += markdown[position...]
         let images = Set(renderHTML(marked).matches(of: #/\x{E000}(\d+)\x{E001}<a /#).compactMap { Int($0.output.1) })
 
+        let spans = candidates.enumerated().compactMap { index, start in
+            images.contains(index) ? ImageSpan(at: start, in: markdown) : nil
+        }
+
+        // With a marker in place of each complete image, a link around an image stays a link.
+        marked = replacing(spans, in: markdown) { index, _ in "\u{E000}\(index)\u{E001}" }
+        let linked = Set(renderHTML(marked).matches(of: #/<a [^>]*>(?:(?!</a>).)*/#.dotMatchesNewlines()).flatMap {
+            $0.output.matches(of: #/\x{E000}(\d+)\x{E001}/#).compactMap { Int($0.output.1) }
+        })
+        return replacing(spans, in: markdown) { index, span in
+            let alt = span.alt.allSatisfy(\.isWhitespace) ? "Image" : span.alt
+            return linked.contains(index) ? String(alt) : "[\(alt)]\(span.source)"
+        }
+    }
+
+    private static func replacing(
+        _ spans: [ImageSpan], in markdown: String, with text: (Int, ImageSpan) -> String
+    ) -> String {
         var result = ""
-        position = markdown.startIndex
-        for (index, start) in candidates.enumerated() where images.contains(index) && start >= position {
-            result += markdown[position ..< start]
-            position = markdown.index(after: start)
-            let image = markdown[position...]
-            // `[alt](source)` or `[alt][ref]`, up to the end of the text of the outer link.
-            let nested = #/\[([^\[\]]*)\](?:\([^()\s]*(?:\s+"[^"]*")?\)|\[[^\[\]]*\])(?=\][(\[])/#
-            if result.hasSuffix("["), let badge = image.prefixMatch(of: nested) {
-                result += label(badge.output.1)
-                position = badge.range.upperBound
-            } else if let empty = image.prefixMatch(of: /\[\s*\]/) {
-                result += "[\(label(""))]"
-                position = empty.range.upperBound
-            }
+        var position = markdown.startIndex
+        for (index, span) in spans.enumerated() where span.range.lowerBound >= position {
+            result += markdown[position ..< span.range.lowerBound] + text(index, span)
+            position = span.range.upperBound
         }
         return result + markdown[position...]
     }
+}
 
-    private static func label(_ alt: Substring) -> String {
-        alt.allSatisfy(\.isWhitespace) ? "Image" : String(alt)
+/// The parts of `![alt](source)`, `![alt][source]` or `![alt]`. The caller knows that it is an image.
+private struct ImageSpan {
+    let range: Range<String.Index>
+    let alt: Substring
+    /// With its brackets, and empty for `![alt]`.
+    let source: Substring
+
+    init?(at start: String.Index, in markdown: String) {
+        let open = markdown.index(after: start)
+        guard let altEnd = Self.end(of: markdown[open...], open: "[", close: "]") else { return nil }
+        alt = markdown[markdown.index(after: open) ..< markdown.index(before: altEnd)]
+        let rest = markdown[altEnd...]
+        let end = switch rest.first {
+        case "(": Self.end(of: rest, open: "(", close: ")") ?? altEnd
+        case "[": Self.end(of: rest, open: "[", close: "]") ?? altEnd
+        default: altEnd
+        }
+        source = markdown[altEnd ..< end]
+        range = start ..< end
+    }
+
+    /// The end of the bracket that `text` starts with. A URL in `<>` and a title in quotes can
+    /// hold single brackets.
+    private static func end(of text: Substring, open: Character, close: Character) -> String.Index? {
+        var depth = 0
+        var quote: Character?
+        var previous: Character = open
+        var index = text.startIndex
+        while index < text.endIndex {
+            let character = text[index]
+            if character == "\\" {
+                index = text.index(after: index)
+                if index == text.endIndex { return nil }
+            } else if let closing = quote {
+                if character == closing { quote = nil }
+            } else if open == "(", character == "<", previous == "(" {
+                quote = ">"
+            } else if open == "(", character == "\"" || character == "'", previous.isWhitespace {
+                quote = character
+            } else if character == open {
+                depth += 1
+            } else if character == close {
+                depth -= 1
+                if depth == 0 { return text.index(after: index) }
+            }
+            previous = character
+            index = text.index(after: index)
+        }
+        return nil
     }
 }
