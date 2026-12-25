@@ -86,6 +86,8 @@ snapshots: build
 
 # The app with a private home folder and private settings. To start fresh, delete
 # .build/app-home and run `defaults delete me.atkn.Yakamoz.dev`.
+# macOS keeps the open windows for each bundle identifier, so the app would restore those of the
+# user's own app, and open no window when that one had none.
 run: build
 	@mkdir -p '$(APP_HOME)'
-	@YAKAMOZ_PROFILE=dev CFFIXED_USER_HOME='$(APP_HOME)' $(APP)
+	@YAKAMOZ_PROFILE=dev CFFIXED_USER_HOME='$(APP_HOME)' $(APP) -ApplePersistenceIgnoreState YES
