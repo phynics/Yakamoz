@@ -220,6 +220,9 @@ public final class NetworkClientSession {
         switch event {
         case .catalogReset, .discovered, .deadvertised, .providerEvicted:
             catalog.apply(event)
+            if case let .discovered(object) = event, openSessions[object.key] != nil {
+                openSessions[object.key] = object
+            }
             moveOpenSessions()
         case let .connectionLost(reason):
             guard configuration.isEnabled, hasStarted, state.isOnline else { return }

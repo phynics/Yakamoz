@@ -466,4 +466,15 @@ struct NetworkClientSessionTests {
         await session.ingest(.discovered(.runtime(TestEntities.runtime(key: TestEntities.key(UUID()), name: "New"))))
         #expect(session.usableRuntimes.map(\.name) == ["New"])
     }
+
+    @Test func `an offline Timeline keeps the last title that its Node advertised`() async {
+        let session = makeSession(transport: FakeGnosticTransport())
+        await session.start()
+        let key = TestEntities.key(UUID())
+        await session.ingest(.discovered(.timeline(TestEntities.timeline(key: key, title: "Draft"))))
+        session.openSession(key)
+        await session.ingest(.discovered(.timeline(TestEntities.timeline(key: key, title: "Release plan"))))
+        await session.ingest(.deadvertised(key))
+        #expect(session.object(for: key)?.sortName == "Release plan")
+    }
 }
