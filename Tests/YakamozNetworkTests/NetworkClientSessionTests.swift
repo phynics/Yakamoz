@@ -477,4 +477,53 @@ struct NetworkClientSessionTests {
         await session.ingest(.deadvertised(key))
         #expect(session.object(for: key)?.sortName == "Release plan")
     }
+
+    // MARK: - Held edits
+
+    private func makeConfiguration(host: String) -> NetworkBrokerConfiguration {
+        var configuration = makeConfiguration()
+        configuration.host = host
+        return configuration
+    }
+
+    @Test func `a retry uses the settings of its connection and not a half-typed edit`() async {
+        let transport = FakeGnosticTransport()
+        await transport.failNextConnects(1)
+        let hook = MidSleepAction()
+        let session = makeSession(transport: transport, sleep: hook.sleeper)
+        hook.action = { [weak session] in await session?.update(configuration: self.makeConfiguration(host: "10.0")) }
+
+        await session.start()
+
+        #expect(session.state == .online)
+        #expect(await transport.connectCount == 2)
+        #expect(await transport.lastConfiguration?.host == "127.0.0.1")
+        #expect(session.configuration.host == "127.0.0.1")
+        #expect(session.needsReconnect)
+
+        await session.update(configuration: makeConfiguration(host: "10.0.0.2"))
+        await session.reconnect()
+        #expect(await transport.lastConfiguration?.host == "10.0.0.2")
+        #expect(!session.needsReconnect)
+    }
+
+    @Test func `an edit that is taken back needs no reconnect`() async {
+        let session = makeSession(transport: FakeGnosticTransport())
+        await session.start()
+        await session.update(configuration: makeConfiguration(host: "10.0.0.2"))
+        #expect(session.needsReconnect)
+        await session.update(configuration: makeConfiguration())
+        #expect(!session.needsReconnect)
+    }
+
+    @Test func `a held edit applies when the session starts again`() async {
+        let transport = FakeGnosticTransport()
+        let session = makeSession(transport: transport)
+        await session.start()
+        await session.update(configuration: makeConfiguration(host: "10.0.0.2"))
+        await session.stop()
+        await session.start()
+        #expect(await transport.lastConfiguration?.host == "10.0.0.2")
+        #expect(!session.needsReconnect)
+    }
 }

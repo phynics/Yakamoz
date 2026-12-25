@@ -185,4 +185,21 @@ struct NetworkSettingsTests {
         #expect(session.state == .disabled)
         #expect(await transport.connectCount == 0)
     }
+
+    @Test func `an invalid edit drops the half-typed one before it`() async {
+        let settings = NetworkSettings(defaults: TestDefaults.make())
+        let secrets = FakeSecretStore()
+        let transport = FakeGnosticTransport()
+        let session = await onlineSession(settings, secrets, transport)
+
+        settings.host = "1"
+        await session.update(from: settings, secrets: secrets)
+        #expect(session.needsReconnect)
+        settings.host = ""
+        await session.update(from: settings, secrets: secrets)
+        #expect(!session.needsReconnect)
+
+        await session.reconnect()
+        #expect(await transport.lastConfiguration?.host == "127.0.0.1")
+    }
 }
