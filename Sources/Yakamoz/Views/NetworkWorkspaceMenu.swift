@@ -21,17 +21,6 @@ struct NetworkWorkspaceMenu: View {
         return timeline.attachedWorkspaceIDs
     }
 
-    private var workspaces: [NetworkWorkspaceRef] {
-        session.catalog.sortedWorkspaces
-    }
-
-    /// Re-fetches statuses when the discovered set or the timeline's attachment list changes.
-    private var refreshKey: String {
-        let discovered = workspaces.map(\.key.objectID.uuidString).joined(separator: ",")
-        let attached = attachedIDs.map(\.uuidString).sorted().joined(separator: ",")
-        return "\(discovered)|\(attached)"
-    }
-
     var body: some View {
         let content = NetworkWorkspaceMenuContent(catalog: session.catalog, attachedIDs: attachedIDs)
         Menu {
@@ -76,8 +65,8 @@ struct NetworkWorkspaceMenu: View {
             ? "Attach a network workspace to this timeline"
             : "\(content.attached.count) network workspace\(content.attached.count == 1 ? "" : "s") attached")
         .accessibilityLabel("Network Workspaces")
-        .task(id: refreshKey) {
-            await controller.refreshStatuses(workspaceIDs: workspaces.map(\.key.objectID))
+        .task(id: content.refreshKey) {
+            await controller.refreshStatuses(workspaceIDs: content.refreshKey.map(\.key.objectID))
         }
         .confirmationDialog(
             "Attach \u{201C}\(pendingAttach?.displayName ?? "")\u{201D}?",

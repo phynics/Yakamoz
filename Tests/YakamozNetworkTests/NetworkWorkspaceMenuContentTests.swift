@@ -40,4 +40,13 @@ struct NetworkWorkspaceMenuContentTests {
         #expect(content.available.isEmpty)
         #expect(content.label == "app")
     }
+
+    @Test func `a new status of a Workspace asks for a refresh`() {
+        let unavailable = TestEntities.workspace(key: present.key, uri: present.uri, effectiveStatus: .unavailable)
+        let incompatible = TestEntities.workspace(key: present.key, uri: present.uri, compatible: false)
+        let key = NetworkWorkspaceMenuContent(catalog: catalog(present), attachedIDs: []).refreshKey
+        #expect(NetworkWorkspaceMenuContent(catalog: catalog(present), attachedIDs: []).refreshKey == key)
+        #expect(NetworkWorkspaceMenuContent(catalog: catalog(unavailable), attachedIDs: []).refreshKey != key)
+        #expect(NetworkWorkspaceMenuContent(catalog: catalog(incompatible), attachedIDs: []).refreshKey != key)
+    }
 }

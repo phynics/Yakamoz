@@ -15,6 +15,9 @@ public struct NetworkWorkspaceMenuContent: Equatable, Sendable {
     /// One entry for each attached Workspace. Those that no Node offers now come last.
     public let attached: [NetworkAttachedWorkspace]
     public let available: [NetworkWorkspaceRef]
+    /// Every Workspace on the network. When a value changes, for example its status, read
+    /// the attachment statuses again.
+    public let refreshKey: [NetworkWorkspaceRef]
 
     /// - Parameter attachedIDs: The Workspaces that the Timeline reports as attached.
     public init(catalog: NetworkCatalogState, attachedIDs: [UUID]) {
@@ -28,6 +31,7 @@ public struct NetworkWorkspaceMenuContent: Equatable, Sendable {
             .filter { remaining.remove($0) != nil }
             .map { NetworkAttachedWorkspace(id: $0, workspace: nil) }
         attached = present + missing
+        refreshKey = workspaces
         available = workspaces.filter { !attachedIDs.contains($0.key.objectID) }
     }
 
