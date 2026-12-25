@@ -70,7 +70,6 @@ struct NetworkWorkspaceMenu: View {
                 ProgressView()
                     .controlSize(.small)
             } else {
-                // Same label scheme as the local `ConversationWorkspacesMenu`.
                 Label(label, systemImage: "externaldrive.connected.to.line.below")
                     .labelStyle(.titleAndIcon)
             }

@@ -4,15 +4,14 @@ import YakamozNetwork
 
 /// The Network settings pane (issue #7).
 ///
-/// Mirrors the Provider pane's UX: non-secret fields write straight through to
-/// the injected ``NetworkSettings``, while the broker password is staged in local
-/// `@State` and only reaches the secret store on explicit Apply. Every change is
-/// persisted and pushed to the session; an enable/disable edge reconnects or
-/// disconnects the client. Field edits made while connected are held by the session
-/// (never reconnecting per keystroke) and applied by the status section's Reconnect.
+/// Non-secret fields write straight through to the injected ``NetworkSettings``, while the
+/// broker password is staged in local `@State` and only reaches the secret store on explicit
+/// Apply. Every change is persisted and pushed to the session; an enable/disable edge
+/// reconnects or disconnects the client. Field edits made while connected are held by the
+/// session (never reconnecting per keystroke) and applied by the status section's Reconnect.
 struct NetworkSettingsView: View {
     @Bindable var settings: NetworkSettings
-    let session: NetworkClientSession?
+    let session: NetworkClientSession
     let secrets: any SecretStoring
 
     @State private var passwordDraft = ""
@@ -122,7 +121,7 @@ struct NetworkSettingsView: View {
             Toggle("Connect to a Gnostic network", isOn: $settings.isEnabled)
                 .onChange(of: settings.isEnabled) { _, _ in persistAndApply() }
 
-            if let session, settings.isEnabled {
+            if settings.isEnabled {
                 HStack {
                     Label(session.state.shortLabel, systemImage: session.state.symbolName)
                         .foregroundStyle(session.state.tint)
@@ -150,9 +149,6 @@ struct NetworkSettingsView: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
-            } else if session == nil {
-                Text("Network client unavailable.")
-                    .foregroundStyle(.secondary)
             }
         } footer: {
             Text("Yakamoz joins as a client: it discovers Runtimes, timelines, and workspaces on the broker and hosts nothing.")
@@ -165,7 +161,6 @@ struct NetworkSettingsView: View {
 
     private func persistAndApply() {
         settings.persist()
-        guard let session else { return }
         let storedPassword = (try? settings.storedPassword(secrets: secrets)) ?? nil
         guard settings.validate(password: storedPassword).isEmpty,
               let configuration = try? settings.brokerConfiguration(secrets: secrets)

@@ -4,13 +4,14 @@ import YakamozNetwork
 /// The sidebar's **Network** sections: Timelines first, then Runtimes and Workspaces.
 ///
 /// The connection status is in the section header. A failed or empty network offers a way
-/// forward. Network entries never create a local model row.
+/// forward.
 struct NetworkSidebarSection: View {
     let session: NetworkClientSession
     let actions: any NetworkTimelineActions
     let timelines: NetworkTimelineStore
-    @Binding var selection: SidebarSelection?
+    @Binding var selection: NetworkSidebarSelection?
 
+    @Environment(\.uiCoordinator) private var coordinator
     @State private var isCreating = false
     /// A created Timeline that its Node has not advertised yet.
     @State private var createdID: UUID?
@@ -60,7 +61,7 @@ struct NetworkSidebarSection: View {
                             Button("Close") { close(item.id) }
                                 .disabled(session.openSessions[item.id] == nil)
                         }
-                        .tag(SidebarSelection.network(.timeline(item.id)))
+                        .tag(NetworkSidebarSelection.timeline(item.id))
                 }
             }
         } header: {
@@ -73,10 +74,11 @@ struct NetworkSidebarSection: View {
                 onCreate: { createdID = $0 }
             )
         }
+        .onChange(of: coordinator.newTimelineToken) { isCreating = true }
         .onChange(of: createdID.flatMap(session.timeline(id:))?.key) { _, key in
             guard let key else { return }
             createdID = nil
-            selection = .network(.timeline(key))
+            selection = .timeline(key)
         }
         .alert("Rename Timeline", isPresented: Binding(get: { renamed != nil }, set: { if !$0 { renamed = nil } })) {
             TextField("Title", text: $newTitle)
@@ -97,7 +99,7 @@ struct NetworkSidebarSection: View {
                     .help([runtime.provenance.displayName, status.explanation].compactMap(\.self).joined(separator: "\n"))
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("\(runtime.name), \(status.label)")
-                    .tag(SidebarSelection.network(.runtime(runtime.key)))
+                    .tag(NetworkSidebarSelection.runtime(runtime.key))
                 }
             }
         }
@@ -109,7 +111,7 @@ struct NetworkSidebarSection: View {
                         workspace: workspace,
                         status: .of(workspace, isOffline: content.isOffline(workspace.key))
                     )
-                    .tag(SidebarSelection.network(.workspace(workspace.key)))
+                    .tag(NetworkSidebarSelection.workspace(workspace.key))
                 }
             }
         }
@@ -155,7 +157,7 @@ struct NetworkSidebarSection: View {
     }
 
     private func close(_ key: NetworkObjectKey) {
-        if selection == .network(.timeline(key)) { selection = nil }
+        if selection == .timeline(key) { selection = nil }
         session.closeSession(key)
         timelines.close(key.objectID)
     }
@@ -167,7 +169,7 @@ struct NetworkSidebarSection: View {
     }
 }
 
-/// A Gnostic Timeline row, laid out like the local `TimelineRow`.
+/// A Gnostic Timeline row.
 private struct NetworkTimelineRow: View {
     let item: NetworkTimelineItem
 

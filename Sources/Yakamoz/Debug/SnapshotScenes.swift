@@ -20,6 +20,18 @@ struct SnapshotScene {
                 selection: .constant(nil)
             ) }.listStyle(.sidebar))
         },
+        SnapshotScene(name: "welcome", size: CGSize(width: 640, height: 420)) {
+            AnyView(NetworkWelcomeView(session: NetworkClientSession(
+                configuration: .init(host: "", port: 1883, namespace: "", identity: "", isEnabled: false),
+                transport: running
+            )))
+        },
+        SnapshotScene(name: "window", size: CGSize(width: 960, height: 620)) {
+            AnyView(NetworkRootView(
+                session: await Self.session(running), timelines: NetworkTimelineStore(transport: running),
+                actions: running
+            ))
+        },
         SnapshotScene(name: "new-timeline", size: CGSize(width: 420, height: 320)) {
             let form = NewTimelineForm(actions: running)
             form.title = "Fix the build"

@@ -42,7 +42,7 @@ extension NetworkConnectionState {
     }
 }
 
-/// The 8pt status dot network rows share with the local `TimelineRow`.
+/// The 8pt status dot of a sidebar row.
 struct NetworkStatusDot: View {
     let status: NetworkEntityStatus
 
