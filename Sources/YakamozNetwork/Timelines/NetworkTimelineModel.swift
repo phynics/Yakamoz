@@ -42,11 +42,15 @@ public final class NetworkTimelineModel {
         let sentPrompt: String?
         let startedAt: Date
         /// The last Turn in the transcript when this one started.
-        let previousID: String?
+        var previousID: String?
+        /// Different for each time that the user sends the message.
+        let sendID = UUID()
         var isStopping = false
         var isStopPending = false
         var state = NetworkTurnState()
         var end: NetworkTurnRunEnd?
+
+        var stop: NetworkTurnStop { isStopPending ? .pending : isStopping ? .accepted : .notRequested }
     }
 
     public let timelineID: UUID
@@ -76,6 +80,9 @@ public final class NetworkTimelineModel {
     /// Repeat a stop that the Node did not accept yet, by client Turn ID.
     private var stopTasks: [String: Task<Void, Never>] = [:]
     private let stopRepeatDelay: Duration
+    /// How long to repeat a stop after the runner gave up. A Node that reads a long journal can
+    /// still admit the Turn in that time.
+    private let lateStopLimit: Duration
     private var lastRead: Task<Void, Never>?
     private var isDetached = false
     /// When the user answered a request, by client Turn ID and permission ID. The Node
@@ -92,6 +99,7 @@ public final class NetworkTimelineModel {
         self.transport = transport
         self.makeTurnID = makeTurnID
         stopRepeatDelay = policy.retryDelay
+        lateStopLimit = policy.silence * 8
         runner = NetworkTurnRunner(transport: transport, policy: policy)
     }
 
@@ -308,6 +316,8 @@ public final class NetworkTimelineModel {
             // The Node knows nothing of it, so it starts as a new Turn at the end.
             followed[turnID] = nil
             followedOrder.removeAll { $0 == turnID }
+            // It moves to the end, and the Turns that came after it stay where they are.
+            for id in followedOrder where followed[id]?.previousID == turnID { followed[id]?.previousID = turn.previousID }
             sendCount += 1
             start(turnID, prompt: turn.prompt, shownPrompt: turn.prompt)
         // The Node may never have received it, so send our own message again.
@@ -321,18 +331,23 @@ public final class NetworkTimelineModel {
     /// The Node also answers `false` when it did not admit the Turn yet, so without an outcome
     /// the stop stays pending: it is sent again, and the message is not.
     public func cancel(_ turnID: String) async {
-        guard followed[turnID]?.isStopping == false else { return }
+        guard let sendID = followed[turnID]?.sendID, followed[turnID]?.isStopping == false else { return }
         actionError = nil
         followed[turnID]?.isStopping = true
         followed[turnID]?.isStopPending = true
         var problem = "The Node could not stop the Turn yet."
+        var isAccepted = false
         do {
-            if try await transport.cancelTurn(address(turnID)) {
-                followed[turnID]?.isStopPending = false
-                return
-            }
+            isAccepted = try await transport.cancelTurn(address(turnID))
         } catch {
             problem = "The Node did not confirm the cancellation. \(error.localizedDescription)"
+        }
+        // The user can send a refused message again while the call runs, and a repeated stop can
+        // be accepted first.
+        guard followed[turnID]?.sendID == sendID, followed[turnID]?.isStopPending == true else { return }
+        if isAccepted, tasks[turnID] != nil {
+            followed[turnID]?.isStopPending = false
+            return
         }
         followed[turnID]?.isStopping = false
         if case .ended = turns.first(where: { $0.id == turnID })?.phase {
@@ -340,31 +355,47 @@ public final class NetworkTimelineModel {
             actionError = "The Turn had already ended."
         } else if tasks[turnID] != nil {
             actionError = "\(problem) Yakamoz tries again."
-            repeatStop(turnID)
         }
+        repeatStop(turnID)
     }
 
-    /// Sends a pending stop again until the Node accepts it or the Turn is no longer followed.
+    /// Sends a pending stop again until the Node accepts it. After the runner gave up, it goes on
+    /// for ``lateStopLimit``.
     private func repeatStop(_ turnID: String) {
         guard stopTasks[turnID] == nil, followed[turnID]?.isStopPending == true else { return }
-        stopTasks[turnID] = Task { [weak self, stopRepeatDelay] in
-            repeat { try? await Task.sleep(for: stopRepeatDelay) } while await self?.sendPendingStop(turnID) == true
+        stopTasks[turnID] = Task { [weak self, stopRepeatDelay, lateStopLimit] in
+            var giveUp: ContinuousClock.Instant?
+            repeat {
+                try? await Task.sleep(for: stopRepeatDelay)
+                if self?.tasks[turnID] != nil {
+                    giveUp = nil
+                } else if giveUp == nil {
+                    giveUp = .now + lateStopLimit
+                }
+            } while await self?.sendPendingStop(turnID, isLate: giveUp.map { $0 < .now } ?? false) == true
         }
     }
 
     /// Returns `false` when there is no more pending stop.
-    private func sendPendingStop(_ turnID: String) async -> Bool {
-        guard !Task.isCancelled, tasks[turnID] != nil, let turn = followed[turnID], turn.isStopPending else {
+    private func sendPendingStop(_ turnID: String, isLate: Bool) async -> Bool {
+        guard !Task.isCancelled, !isLate, let turn = followed[turnID], turn.isStopPending, !turn.state.isFinished,
+              !history.turns.contains(where: { $0.id == turnID && $0.outcome != nil })
+        else {
             stopTasks[turnID] = nil
             return false
         }
         // The user pressed Stop again, and that call is on its way.
         guard !turn.isStopping else { return true }
         let isAccepted = await (try? transport.cancelTurn(address(turnID))) == true
-        if isAccepted, tasks[turnID] != nil, followed[turnID]?.isStopPending == true {
+        guard isAccepted, followed[turnID]?.sendID == turn.sendID, followed[turnID]?.isStopPending == true else { return true }
+        if tasks[turnID] != nil {
             followed[turnID]?.isStopPending = false
             followed[turnID]?.isStopping = true
             actionError = nil
+        } else {
+            // The Node admitted the Turn after the runner gave up. History shows how it ended, or
+            // that it still runs, and then the model follows it again.
+            await refresh()
         }
         return true
     }
@@ -418,6 +449,8 @@ public final class NetworkTimelineModel {
         }
         let mayHaveStarted = if case .observationLost = followed[turnID]?.end { true } else { recorded.contains(turnID) }
         followed[turnID]?.end = nil
+        // An accepted stop had no effect that we know of, so ask again. The message stays unsent.
+        if followed[turnID]?.isStopping == true { followed[turnID]?.isStopPending = true }
         followed[turnID]?.isStopping = false
         let state = followed[turnID]?.state ?? NetworkTurnState()
         let address = address(turnID)
@@ -425,7 +458,7 @@ public final class NetworkTimelineModel {
         tasks[turnID] = Task { [weak self] in
             let end = await runner.follow(
                 address, prompt: prompt, from: state, mayHaveStarted: mayHaveStarted,
-                isStopPending: { [weak self] in await self?.followed[turnID]?.isStopPending == true },
+                stop: { [weak self] in await self?.followed[turnID]?.stop ?? .notRequested },
                 onReplay: { [weak self] start in await self?.offerPermissionsAgain(in: turnID, answeredBefore: start) }
             ) { [weak self] state in
                 await self?.update(turnID, state)

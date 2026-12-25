@@ -12,6 +12,14 @@ public enum NetworkTurnRunEnd: Sendable, Equatable {
     case detached
 }
 
+/// What became of the user's wish to stop a Turn. After it, the message is never sent again.
+public enum NetworkTurnStop: Sendable, Equatable {
+    case notRequested
+    /// The Node did not accept it yet.
+    case pending
+    case accepted
+}
+
 /// Follows one Turn until its terminal update: subscribes, runs, fills gaps from replay,
 /// and attaches again after a loss.
 public struct NetworkTurnRunner: Sendable {
@@ -48,8 +56,7 @@ public struct NetworkTurnRunner: Sendable {
     ///   - prompt: The message to send, or `nil` to observe a Turn that already runs.
     ///   - state: What is already known. Pass the last state to continue after a loss.
     ///   - mayHaveStarted: `true` after ``NetworkTurnRunEnd/observationLost(_:)``.
-    ///   - isStopPending: Whether the user stopped the Turn and the Node did not accept that yet.
-    ///     Then the message is not sent, also not again.
+    ///   - stop: Whether the user stopped the Turn. Then the message is not sent, also not again.
     ///   - onReplay: Called after a complete replay, and after `onChange`, with the time at
     ///     which the replay started. The state then holds all that the Node knew at that time.
     ///   - onChange: Called after every change of the state.
@@ -58,7 +65,7 @@ public struct NetworkTurnRunner: Sendable {
         prompt: String?,
         from state: NetworkTurnState = NetworkTurnState(),
         mayHaveStarted: Bool = false,
-        isStopPending: @escaping @Sendable () async -> Bool = { false },
+        stop: @escaping @Sendable () async -> NetworkTurnStop = { .notRequested },
         onReplay: @escaping @Sendable (ContinuousClock.Instant) async -> Void = { _ in },
         onChange: @escaping @Sendable (NetworkTurnState) async -> Void
     ) async -> NetworkTurnRunEnd {
@@ -70,7 +77,7 @@ public struct NetworkTurnRunner: Sendable {
             do {
                 return try await attach(
                     address, prompt: prompt, mayHaveStarted: &mayHaveStarted,
-                    state: &state, isStopPending: isStopPending, onReplay: onReplay, onChange: onChange
+                    state: &state, stop: stop, onReplay: onReplay, onChange: onChange
                 )
             } catch {
                 if Task.isCancelled { return .detached }
@@ -90,13 +97,13 @@ public struct NetworkTurnRunner: Sendable {
         prompt: String?,
         mayHaveStarted: inout Bool,
         state: inout NetworkTurnState,
-        isStopPending: @Sendable () async -> Bool,
+        stop: @Sendable () async -> NetworkTurnStop,
         onReplay: @Sendable (ContinuousClock.Instant) async -> Void,
         onChange: @Sendable (NetworkTurnState) async -> Void
     ) async throws -> NetworkTurnRunEnd {
         // Subscribe first, so that no update is lost between replay and live.
         let updates = try await transport.turnUpdates(address)
-        let isStopped = await isStopPending()
+        let isStopped = await stop() != .notRequested
         if isStopped, prompt != nil, !mayHaveStarted { return .refused(Self.stoppedBeforeStart) }
         let (signals, inbox) = AsyncStream<Signal>.makeStream(bufferingPolicy: .unbounded)
         let transport = transport
@@ -153,10 +160,14 @@ public struct NetworkTurnRunner: Sendable {
                 if state.hasGap { replayStart = try await drainReplay(address, into: &state) }
             case .silence:
                 replayStart = try await drainReplay(address, into: &state)
-                if state.cursor == 0, prompt != nil, await isStopPending() {
+                let stop = await stop()
+                if state.cursor == 0, prompt != nil, stop != .notRequested {
                     // The Node knows no such Turn. One more silence gives a slow Node time to
-                    // admit it, and then it did not get the message.
-                    if isWaitingForStop { return .refused(Self.stoppedBeforeStart) }
+                    // admit it. Then it did not get the message, or it accepted the stop and
+                    // forgot the Turn, for example in a restart.
+                    if isWaitingForStop {
+                        return stop == .pending ? .refused(Self.stoppedBeforeStart) : .observationLost(Self.stopNotReported)
+                    }
                     isWaitingForStop = true
                 } else if state.cursor == 0 {
                     // The network can lose the call, and the Node then never hears of the Turn.
@@ -205,6 +216,10 @@ public struct NetworkTurnRunner: Sendable {
 
     private static let stoppedBeforeStart = NetworkCallError(
         reasonCode: "stoppedBeforeStart", isRetryable: true, detail: "You stopped this message before the Node started it."
+    )
+
+    private static let stopNotReported = NetworkCallError(
+        reasonCode: "stopNotReported", isRetryable: true, detail: "The Node accepted the stop, but it did not report the end of the Turn."
     )
 
     private static func callError(_ error: any Error) -> NetworkCallError {
