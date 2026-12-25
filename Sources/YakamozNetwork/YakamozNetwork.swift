@@ -8,7 +8,7 @@ import Foundation
 /// (for `SecretStoring` and the `Log` facade); `YakamozCore` never depends on
 /// `YakamozNetwork`.
 ///
-/// The module presents strongly-typed, `Sendable` value types (`NetworkAscendant`,
+/// The module presents strongly-typed, `Sendable` value types (`NetworkRuntime`,
 /// `NetworkTimelineRef`, `NetworkWorkspaceRef`, and friends) and a
 /// `GnosticClientTransport` protocol seam. `LiveGnosticClientTransport` is the only
 /// file under `Sources/` that imports a Gnostic module; every other type — and the

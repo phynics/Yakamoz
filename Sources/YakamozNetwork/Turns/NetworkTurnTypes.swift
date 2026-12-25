@@ -170,6 +170,9 @@ public struct NetworkCallError: Error, Sendable, Equatable, LocalizedError {
         case "callTimedOut": "The Node did not answer in time."
         case "timelineUnavailable": "This Timeline is not on the network now."
         case "timelineAmbiguous": "More than one Node offers this Timeline."
+        case "projectNotAllowed": "The operator of the Node does not allow this folder."
+        case "projectUnavailable": "This folder does not exist on the Node."
+        case "projectInvalid": "The project must be an absolute folder path."
         case "runtimeInstanceUnavailable": "The Runtime of this Timeline is not available."
         default: detail.isEmpty ? "The Node refused the request (\(reasonCode))." : detail
         }

@@ -1,60 +1,62 @@
 import SwiftUI
 import YakamozNetwork
 
-/// Detail surface for a selected Ascendant: who it is, whether it can serve, and its
+/// Detail surface for a selected Runtime: who it is, whether it can serve, and its
 /// Timelines as the way into a Network chat. Protocol and identity details stay
 /// available but collapsed, since they're for diagnosis rather than use.
-struct NetworkAscendantDetailView: View {
+struct NetworkRuntimeDetailView: View {
     let key: NetworkObjectKey
     let session: NetworkClientSession
     let onOpenTimeline: (NetworkObjectKey) -> Void
 
-    private var group: NetworkAscendantGroup? {
-        NetworkSidebarPresentation
-            .group(catalog: session.catalog, openSessions: session.openSessions)
-            .ascendants
-            .first { $0.id == key }
+    private var runtime: NetworkRuntime? {
+        guard case let .runtime(runtime)? = session.object(for: key) else { return nil }
+        return runtime
+    }
+
+    private var timelines: [NetworkTimelineRef] {
+        NetworkSidebarContent(catalog: session.catalog, openSessions: session.openSessions)
+            .timelines.filter { $0.runtime?.key == key }.map(\.timeline)
     }
 
     var body: some View {
         Group {
-            if let group {
-                content(group)
+            if let runtime {
+                content(runtime)
             } else {
                 NetworkUnavailableView()
             }
         }
-        .navigationTitle(group?.ascendant.name ?? "Ascendant")
+        .navigationTitle(runtime?.name ?? "Runtime")
         .task(id: key) {
             // Retain the snapshot so a later deadvertisement renders offline, not gone.
             session.openSession(key)
         }
     }
 
-    private func content(_ group: NetworkAscendantGroup) -> some View {
-        let ascendant = group.ascendant
-        let status = NetworkEntityStatus.of(ascendant, isOffline: group.isOffline)
+    private func content(_ runtime: NetworkRuntime) -> some View {
+        let status = NetworkEntityStatus.of(runtime, isOffline: !session.isLive(key))
         return NetworkDetailScaffold(
-            title: ascendant.name,
-            systemImage: "person.crop.circle",
-            kind: "Ascendant",
+            title: runtime.name,
+            systemImage: "cpu",
+            kind: "Runtime",
             status: status
         ) {
-            if !ascendant.summary.isEmpty {
-                Text(ascendant.summary)
+            if !runtime.summary.isEmpty {
+                Text(runtime.summary)
                     .textSelection(.enabled)
             }
 
             GroupBox("Timelines") {
-                if group.timelines.isEmpty {
-                    Text("This Ascendant doesn't advertise any timelines.")
+                if timelines.isEmpty {
+                    Text("This Runtime doesn't advertise any timelines.")
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     VStack(spacing: 0) {
-                        ForEach(group.timelines) { timeline in
+                        ForEach(timelines) { timeline in
                             timelineButton(timeline)
-                            if timeline.id != group.timelines.last?.id {
+                            if timeline.id != timelines.last?.id {
                                 Divider()
                             }
                         }
@@ -62,10 +64,10 @@ struct NetworkAscendantDetailView: View {
                 }
             }
 
-            if !ascendant.capabilities.isEmpty {
+            if !runtime.capabilities.isEmpty {
                 GroupBox("Capabilities") {
                     VStack(alignment: .leading, spacing: 4) {
-                        ForEach(ascendant.capabilities, id: \.self) { capability in
+                        ForEach(runtime.capabilities, id: \.self) { capability in
                             Text(capability)
                                 .font(.callout.monospaced())
                                 .textSelection(.enabled)
@@ -77,12 +79,12 @@ struct NetworkAscendantDetailView: View {
 
             DisclosureGroup("Details") {
                 NetworkDetailsGrid(rows: [
-                    ("Backend", ascendant.backendHealth.displayName),
-                    ("Backend kind", [ascendant.backendKind, ascendant.backendVersion].compactMap(\.self).joined(separator: " ").ifEmpty("—")),
-                    ("Provider", ascendant.provenance.providerID),
-                    ("Node", ascendant.provenance.nodeID?.uuidString ?? "—"),
-                    ("Protocol", ascendant.compatibility.protocolMajor.map { "v\($0)" } ?? "—"),
-                    ("ID", ascendant.key.objectID.uuidString),
+                    ("Backend", runtime.backendHealth.displayName),
+                    ("Backend kind", [runtime.backendKind, runtime.backendVersion].compactMap(\.self).joined(separator: " ").ifEmpty("—")),
+                    ("Provider", runtime.provenance.providerID),
+                    ("Node", runtime.provenance.nodeID?.uuidString ?? "—"),
+                    ("Protocol", runtime.compatibility.protocolMajor.map { "v\($0)" } ?? "—"),
+                    ("ID", runtime.key.objectID.uuidString),
                 ])
             }
         }

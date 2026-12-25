@@ -1,24 +1,23 @@
 import SwiftUI
 import YakamozNetwork
 
-/// The sidebar's **Network** sections (issue #9).
+/// The sidebar's **Network** sections: Timelines first, then Runtimes and Workspaces.
 ///
-/// Mirrors the local agent tree: Ascendants expand to their advertised Timelines (rows
-/// styled like the local `TimelineRow`), loose Timelines follow, and discovered Network
-/// workspaces get their own section. Connection status lives in the section header, and a
-/// failed or empty network offers a way forward instead of a dead end. Network entities
-/// never create an `AgentModel`/`ConversationModel` row.
+/// The connection status is in the section header. A failed or empty network offers a way
+/// forward. Network entries never create a local model row.
 struct NetworkSidebarSection: View {
     let session: NetworkClientSession
-    let selection: SidebarSelection?
+    let timelines: NetworkTimelineStore
+    /// The list that contains this section shows them with ``NetworkTimelineDialogsView``.
+    let dialogs: NetworkTimelineDialogs
+    @Binding var selection: SidebarSelection?
 
-    @State private var expandedAscendants: Set<NetworkObjectKey> = []
-
-    private var group: NetworkSidebarGroup {
-        NetworkSidebarPresentation.group(catalog: session.catalog, openSessions: session.openSessions)
+    private var content: NetworkSidebarContent {
+        NetworkSidebarContent(catalog: session.catalog, openSessions: session.openSessions)
     }
 
     var body: some View {
+        let content = content
         Section {
             switch session.state {
             case .disabled:
@@ -40,25 +39,50 @@ struct NetworkSidebarSection: View {
                         .foregroundStyle(.secondary)
                 }
             case .online:
-                if group.ascendants.isEmpty, group.looseTimelines.isEmpty {
-                    statusRow("No Ascendants advertised yet.", systemImage: "antenna.radiowaves.left.and.right.slash")
-                } else {
-                    timelineContent
+                if content.timelines.isEmpty {
+                    statusRow("No Timelines on this network yet.", systemImage: "antenna.radiowaves.left.and.right.slash")
+                }
+                ForEach(content.timelines) { item in
+                    NetworkTimelineRow(item: item)
+                        .contextMenu {
+                            Button("Rename…") {
+                                dialogs.rename(item.timeline)
+                            }
+                            .disabled(item.status == .offline)
+                            // Only this app forgets it. No Node operation deletes a Timeline.
+                            Button("Close") { close(item.id) }
+                                .disabled(session.openSessions[item.id] == nil)
+                        }
+                        .tag(SidebarSelection.network(.timeline(item.id)))
                 }
             }
         } header: {
             header
         }
-        .onChange(of: selection, initial: true) { _, newValue in
-            revealSelectedTimeline(newValue)
+
+        if session.state.isOnline, !content.runtimes.isEmpty {
+            Section("Runtimes") {
+                ForEach(content.runtimes) { runtime in
+                    let status = NetworkEntityStatus.of(runtime, isOffline: content.isOffline(runtime.key))
+                    HStack(spacing: 6) {
+                        Label(runtime.name, systemImage: "cpu")
+                        Spacer(minLength: 0)
+                        if status != .live { NetworkStatusDot(status: status) }
+                    }
+                    .help([runtime.provenance.displayName, status.explanation].compactMap(\.self).joined(separator: "\n"))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(runtime.name), \(status.label)")
+                    .tag(SidebarSelection.network(.runtime(runtime.key)))
+                }
+            }
         }
 
-        if session.state.isOnline, !group.workspaces.isEmpty {
+        if session.state.isOnline, !content.workspaces.isEmpty {
             Section("Network Workspaces") {
-                ForEach(group.workspaces) { workspace in
+                ForEach(content.workspaces) { workspace in
                     NetworkWorkspaceRow(
                         workspace: workspace,
-                        status: .of(workspace, isOffline: group.isOffline(workspace.key))
+                        status: .of(workspace, isOffline: content.isOffline(workspace.key))
                     )
                     .tag(SidebarSelection.network(.workspace(workspace.key)))
                 }
@@ -75,6 +99,11 @@ struct NetworkSidebarSection: View {
                 .help(session.state.label)
                 .accessibilityLabel("Network \(session.state.shortLabel)")
             if session.state.isOnline {
+                Button { dialogs.isCreating = true } label: { Image(systemName: "plus") }
+                    .buttonStyle(.borderless)
+                    .help("New Timeline")
+                    .accessibilityLabel("New Timeline")
+                    .disabled(session.usableRuntimes.isEmpty)
                 Button {
                     Task { await session.forceRefresh() }
                 } label: {
@@ -87,45 +116,10 @@ struct NetworkSidebarSection: View {
         }
     }
 
-    @ViewBuilder
-    private var timelineContent: some View {
-        ForEach(group.ascendants) { ascendantGroup in
-            let status = NetworkEntityStatus.of(ascendantGroup.ascendant, isOffline: ascendantGroup.isOffline)
-            DisclosureGroup(isExpanded: expansionBinding(for: ascendantGroup.id)) {
-                if ascendantGroup.timelines.isEmpty {
-                    Text("No advertised timelines")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(ascendantGroup.timelines) { timeline in
-                    timelineRow(timeline)
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Label(ascendantGroup.ascendant.name, systemImage: "person.crop.circle")
-                    Spacer(minLength: 0)
-                    if status != .live {
-                        NetworkStatusDot(status: status)
-                    }
-                }
-                .help(tooltip(ascendantGroup.ascendant.provenance, status: status))
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(ascendantGroup.ascendant.name), \(status.label)")
-                .tag(SidebarSelection.network(.ascendant(ascendantGroup.id)))
-            }
-        }
-
-        ForEach(group.looseTimelines) { timeline in
-            timelineRow(timeline)
-        }
-    }
-
-    private func timelineRow(_ timeline: NetworkTimelineRef) -> some View {
-        NetworkTimelineRow(
-            timeline: timeline,
-            status: .of(timeline, isOffline: group.isOffline(timeline.key))
-        )
-        .tag(SidebarSelection.network(.timeline(timeline.key)))
+    private func close(_ key: NetworkObjectKey) {
+        if selection == .network(.timeline(key)) { selection = nil }
+        session.closeSession(key)
+        timelines.close(key.objectID)
     }
 
     private func statusRow(_ text: String, systemImage: String) -> some View {
@@ -133,40 +127,24 @@ struct NetworkSidebarSection: View {
             .font(.callout)
             .foregroundStyle(.secondary)
     }
-
-    private func tooltip(_ provenance: NetworkProvenance, status: NetworkEntityStatus) -> String {
-        [provenance.displayName, status.explanation].compactMap(\.self).joined(separator: "\n")
-    }
-
-    /// Expands the Ascendant that owns a newly selected Timeline, so selecting one from a
-    /// detail view never leaves the selection hidden inside a collapsed group.
-    private func revealSelectedTimeline(_ selection: SidebarSelection?) {
-        guard case let .network(.timeline(key))? = selection,
-              let owner = group.ascendants.first(where: { $0.timelines.contains { $0.key == key } })
-        else { return }
-        expandedAscendants.insert(owner.id)
-    }
-
-    private func expansionBinding(for key: NetworkObjectKey) -> Binding<Bool> {
-        Binding(
-            get: { expandedAscendants.contains(key) },
-            set: { isExpanded in
-                if isExpanded { expandedAscendants.insert(key) } else { expandedAscendants.remove(key) }
-            }
-        )
-    }
 }
 
 /// A Gnostic Timeline row, laid out like the local `TimelineRow`.
 private struct NetworkTimelineRow: View {
-    let timeline: NetworkTimelineRef
-    let status: NetworkEntityStatus
+    let item: NetworkTimelineItem
+
+    private var timeline: NetworkTimelineRef { item.timeline }
 
     var body: some View {
         HStack(spacing: 8) {
-            NetworkStatusDot(status: status)
-            Text(timeline.title)
-                .foregroundStyle(status == .offline ? .secondary : .primary)
+            NetworkStatusDot(status: item.status)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(timeline.title)
+                    .foregroundStyle(item.status == .offline ? .secondary : .primary)
+                Text(item.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Spacer(minLength: 0)
             if timeline.isPrivate {
                 Image(systemName: "lock.fill")
@@ -187,9 +165,9 @@ private struct NetworkTimelineRow: View {
             }
         }
         .padding(.vertical, 2)
-        .help([timeline.provenance.displayName, status.explanation].compactMap(\.self).joined(separator: "\n"))
+        .help([timeline.provenance.displayName, item.status.explanation].compactMap(\.self).joined(separator: "\n"))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(timeline.title), \(status.label)")
+        .accessibilityLabel("\(timeline.title), \(item.subtitle), \(item.status.label)")
     }
 }
 

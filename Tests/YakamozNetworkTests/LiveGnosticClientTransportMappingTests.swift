@@ -43,7 +43,7 @@ struct LiveGnosticClientTransportMappingTests {
 
     @Test("A Timeline advertisement maps its attachments")
     func mapsTimeline() {
-        let ascendantID = UUID()
+        let runtimeID = UUID()
         let workspaceID = UUID()
         let mapped = LiveGnosticClientTransport.map(
             entry(
@@ -54,7 +54,7 @@ struct LiveGnosticClientTransportMappingTests {
                     title: "Release plan",
                     isArchived: true,
                     isPrivate: true,
-                    runtimeInstanceID: ascendantID,
+                    runtimeInstanceID: runtimeID,
                     attachedWorkspaceIDs: [workspaceID],
                     createdAt: .now,
                     updatedAt: .now
@@ -69,7 +69,7 @@ struct LiveGnosticClientTransportMappingTests {
         #expect(timeline.title == "Release plan")
         #expect(timeline.isArchived)
         #expect(timeline.isPrivate)
-        #expect(timeline.attachedAscendantID == ascendantID)
+        #expect(timeline.runtimeInstanceID == runtimeID)
         #expect(timeline.attachedWorkspaceIDs == [workspaceID])
     }
 
@@ -86,7 +86,7 @@ struct LiveGnosticClientTransportMappingTests {
         #expect(timeline.title == "timeline-object")
         #expect(!timeline.isArchived)
         #expect(!timeline.isPrivate)
-        #expect(timeline.attachedAscendantID == nil)
+        #expect(timeline.runtimeInstanceID == nil)
         #expect(timeline.attachedWorkspaceIDs.isEmpty)
     }
 
@@ -160,15 +160,15 @@ struct LiveGnosticClientTransportMappingTests {
             )
         )
 
-        guard case let .ascendant(ascendant) = mapped else {
-            Issue.record("expected an ascendant, got \(String(describing: mapped))")
+        guard case let .runtime(runtime) = mapped else {
+            Issue.record("expected a runtime, got \(String(describing: mapped))")
             return
         }
-        #expect(ascendant.compatibility.protocolMajor == GnosticProtocol.currentMajor + 1)
-        #expect(!ascendant.compatibility.isCompatible)
+        #expect(runtime.compatibility.protocolMajor == GnosticProtocol.currentMajor + 1)
+        #expect(!runtime.compatibility.isCompatible)
     }
 
-    @Test("A Runtime instance maps onto the Ascendant UI model, as a live Node advertises it")
+    @Test("A Runtime instance maps as a live Node advertises it")
     func mapsRuntimeInstance() {
         let objectID = UUID()
         let nodeID = UUID()
@@ -190,23 +190,23 @@ struct LiveGnosticClientTransportMappingTests {
             )
         )
 
-        guard case let .ascendant(ascendant) = mapped else {
-            Issue.record("expected an ascendant, got \(String(describing: mapped))")
+        guard case let .runtime(runtime) = mapped else {
+            Issue.record("expected a runtime, got \(String(describing: mapped))")
             return
         }
-        #expect(ascendant.key == NetworkObjectKey(objectID: objectID, providerID: providerID))
-        #expect(ascendant.name == "gnostic-pk-runtime")
-        #expect(ascendant.summary.isEmpty)
+        #expect(runtime.key == NetworkObjectKey(objectID: objectID, providerID: providerID))
+        #expect(runtime.name == "gnostic-pk-runtime")
+        #expect(runtime.summary.isEmpty)
         // ACP capabilities are a nested object, not the retired Gnostic capability list.
-        #expect(ascendant.capabilities.isEmpty)
-        #expect(ascendant.backendHealth == .healthy)
-        #expect(ascendant.backendKind == "local-command")
-        #expect(ascendant.backendVersion == "0.5.0")
-        #expect(ascendant.provenance.nodeID == nodeID)
-        #expect(ascendant.compatibility.isCompatible)
+        #expect(runtime.capabilities.isEmpty)
+        #expect(runtime.backendHealth == .healthy)
+        #expect(runtime.backendKind == "local-command")
+        #expect(runtime.backendVersion == "0.5.0")
+        #expect(runtime.provenance.nodeID == nodeID)
+        #expect(runtime.compatibility.isCompatible)
     }
 
-    @Test("A Timeline's attachedAscendantID finds the Runtime instance that operates it")
+    @Test("A Timeline's runtimeInstanceID finds the Runtime instance that operates it")
     func timelineFindsItsRuntimeInstance() throws {
         let runtimeID = UUID()
         let runtime = try #require(LiveGnosticClientTransport.map(
@@ -230,7 +230,7 @@ struct LiveGnosticClientTransportMappingTests {
         catalog.apply(.discovered(timeline))
 
         let listed = try #require(catalog.sortedTimelines.first)
-        #expect(catalog.ascendant(for: listed)?.key.objectID == runtimeID)
+        #expect(catalog.runtime(for: listed)?.key.objectID == runtimeID)
     }
 
     @Test("The module's supported major is the pinned Gnostic's, and it is major 3")
@@ -356,104 +356,6 @@ struct LiveGnosticClientTransportMappingTests {
         // The cursor must move past it, or every later update looks like a gap.
         #expect(LiveGnosticClientTransport.turnUpdate(TurnUpdate(sequence: 9, kind: "me.atkn.gnostic.something.new"))
             == .init(sequence: 9))
-    }
-
-    // MARK: - Turn updates (issue #10)
-
-    @Test("Assistant text and snapshots map to their module-local cases")
-    func mapsAssistantTextUpdates() {
-        #expect(LiveGnosticClientTransport.map(TurnUpdate(
-            sequence: 1,
-            kind: .assistantText,
-            text: "Hel"
-        )) == [.textDelta("Hel")])
-
-        #expect(LiveGnosticClientTransport.map(TurnUpdate(
-            sequence: 2,
-            kind: .assistantTextSnapshot,
-            text: "Hello"
-        )) == [.textSnapshot("Hello")])
-    }
-
-    @Test("Tool states map into module-local tool states with typed status")
-    func mapsToolStates() {
-        let update = TurnUpdate(
-            sequence: 3,
-            kind: .toolState,
-            toolStates: [
-                TurnToolState(toolCallID: "call-1", title: "Shell", status: "in_progress", content: nil),
-                TurnToolState(toolCallID: "call-2", title: "Read", status: "completed", content: "done"),
-            ]
-        )
-        #expect(LiveGnosticClientTransport.map(update) == [
-            .toolState(GnosticTurnToolState(toolCallID: "call-1", title: "Shell", status: .inProgress)),
-            .toolState(GnosticTurnToolState(toolCallID: "call-2", title: "Read", status: .completed, content: "done")),
-        ])
-    }
-
-    @Test("Permission states map into module-local permission requests")
-    func mapsPermissionStates() {
-        let update = TurnUpdate(
-            sequence: 4,
-            kind: .permissionState,
-            permissionStates: [
-                TurnPermissionState(
-                    correlationID: "corr-1",
-                    toolCallID: "call-1",
-                    title: "Write a file",
-                    status: "pending"
-                ),
-            ]
-        )
-        #expect(LiveGnosticClientTransport.map(update) == [
-            .permission(GnosticTurnPermissionRequest(
-                correlationID: "corr-1",
-                toolCallID: "call-1",
-                title: "Write a file",
-                status: .pending
-            )),
-        ])
-    }
-
-    @Test("Terminal updates map to completed, cancelled, and failed")
-    func mapsTerminalUpdates() {
-        #expect(LiveGnosticClientTransport.map(TurnUpdate(
-            sequence: 5,
-            kind: .completion,
-            terminal: true
-        )) == [.completed])
-
-        #expect(LiveGnosticClientTransport.map(TurnUpdate(
-            sequence: 6,
-            kind: .cancellation,
-            terminal: true
-        )) == [.cancelled])
-
-        #expect(LiveGnosticClientTransport.map(TurnUpdate(
-            sequence: 7,
-            kind: .error,
-            text: "The backend vanished.",
-            terminal: true,
-            reasonCode: "backendUnavailable",
-            retryable: true
-        )) == [.failed(message: "The backend vanished.", retryable: true)])
-
-        #expect(LiveGnosticClientTransport.map(TurnUpdate(
-            sequence: 8,
-            kind: .error,
-            terminal: true,
-            reasonCode: "capacityExceeded",
-            retryable: false
-        )) == [.failed(message: "capacityExceeded", retryable: false)])
-    }
-
-    @Test("An unknown update kind is ignored")
-    func ignoresUnknownTurnUpdateKind() {
-        #expect(LiveGnosticClientTransport.map(TurnUpdate(
-            sequence: 9,
-            kind: "me.atkn.gnostic.something.new",
-            terminal: false
-        )).isEmpty)
     }
 
     // MARK: - Workspace attachment (issue #12)

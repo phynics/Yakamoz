@@ -1,0 +1,107 @@
+#if DEBUG
+import SwiftUI
+import YakamozNetwork
+
+/// One picture of the user interface with fixed data.
+@MainActor
+struct SnapshotScene {
+    let name: String
+    var size = CGSize(width: 720, height: 620)
+    let view: @MainActor () async -> AnyView
+
+    static let all: [SnapshotScene] = [
+        SnapshotScene(name: "chat-running") { await chat(running) },
+        SnapshotScene(name: "chat-outcomes", size: CGSize(width: 720, height: 900)) { await chat(outcomes) },
+        SnapshotScene(name: "chat-empty") { await chat(FixtureNetworkTransport(objects: objects, page: .init(entries: []))) },
+        SnapshotScene(name: "sidebar", size: CGSize(width: 280, height: 420)) {
+            let session = await Self.session(running)
+            return AnyView(List { NetworkSidebarSection(
+                session: session, timelines: NetworkTimelineStore(transport: running),
+                dialogs: NetworkTimelineDialogs(), selection: .constant(nil)
+            ) }.listStyle(.sidebar))
+        },
+        SnapshotScene(name: "new-timeline", size: CGSize(width: 420, height: 320)) {
+            let form = NewTimelineForm(actions: running)
+            form.title = "Fix the build"
+            await form.selectRuntime(runtimeID)
+            let runtimes = objects.compactMap { if case let .runtime(runtime) = $0 { runtime } else { nil } }
+            return AnyView(NewTimelineSheet(form: form, runtimes: runtimes, onCreate: { _ in }))
+        },
+        SnapshotScene(name: "inspector", size: CGSize(width: 360, height: 640)) {
+            AnyView(NetworkInspectorView(timelineID: timelineKey.objectID, isOnline: true, transport: running))
+        },
+    ]
+
+    // MARK: - Fixtures
+
+    private static let provider = "node.fixture"
+    private static let runtimeID = UUID(uuidString: "00000000-0000-4000-8000-0000000000A1")!
+    private static let timelineKey = NetworkObjectKey(
+        objectID: UUID(uuidString: "00000000-0000-4000-8000-0000000000B1")!, providerID: provider
+    )
+    private static let compatible = NetworkCompatibility(protocolMajor: 3, isCompatible: true)
+
+    private static let objects: [DiscoveredNetworkObject] = [
+        .runtime(NetworkRuntime(
+            key: .init(objectID: runtimeID, providerID: provider), name: "Fixture Agent", summary: "",
+            capabilities: [], backendHealth: .healthy, backendKind: nil, backendVersion: nil,
+            provenance: .init(providerID: provider), compatibility: compatible
+        )),
+        .timeline(NetworkTimelineRef(
+            key: timelineKey, title: "Fix the build", isArchived: false, isPrivate: false,
+            runtimeInstanceID: runtimeID, attachedWorkspaceIDs: [],
+            provenance: .init(providerID: provider), compatibility: compatible
+        )),
+    ]
+
+    private static func entry(_ id: String, _ content: NetworkHistoryEntry.Content, running: Bool = false) -> NetworkHistoryEntry {
+        NetworkHistoryEntry(clientTurnID: id, content: content, timestamp: .now, turnIsRunning: running)
+    }
+
+    private static let running = FixtureNetworkTransport(
+        objects: objects,
+        page: .init(entries: [
+            entry("1", .prompt("Why does the build fail?")),
+            entry("1", .answer("The **linker** cannot find `libfoo`:\n\n```\nld: library not found for -lfoo\n```\n\n1. Install it.\n2. Build again.")),
+            entry("1", .outcome(.completed)),
+            entry("2", .prompt("Install it for me."), running: true),
+        ], startCursor: "start", hasMore: true),
+        runningUpdates: [
+            .init(sequence: 1, thought: "I need the package manager."),
+            .init(sequence: 2, plans: [.init(id: "p", entries: [
+                .init(content: "Find the package", priority: "high", status: "completed"),
+                .init(content: "Install it", priority: "high", status: "in_progress"),
+                .init(content: "Build", priority: "medium", status: "pending"),
+            ])]),
+            .init(sequence: 3, text: .append("I found the package `foo`.")),
+            .init(sequence: 4, tools: [.init(id: "t1", title: "Search packages", status: .completed, content: "foo 1.2")]),
+            .init(sequence: 5, permissions: [.init(id: "1", toolCallID: "t2", title: "Run: brew install foo", status: .pending)]),
+        ]
+    )
+
+    private static let outcomes = FixtureNetworkTransport(
+        objects: objects,
+        page: .init(entries: [
+            ("cancelled", NetworkTurnOutcome.cancelled), ("ended", .endedUnspecified), ("unknown", .insertionUnknown),
+            ("unavailable", .unavailable), ("failed", .failed(reasonCode: nil, message: nil)),
+        ].flatMap { id, outcome in [entry(id, .prompt("Turn: \(id)")), entry(id, .outcome(outcome))] })
+    )
+
+    private static func session(_ transport: FixtureNetworkTransport) async -> NetworkClientSession {
+        let session = NetworkClientSession(
+            configuration: .init(host: "fixture", port: 1883, namespace: "fixture", identity: "fixture", isEnabled: true),
+            transport: transport
+        )
+        await session.start()
+        return session
+    }
+
+    private static func chat(_ transport: FixtureNetworkTransport) async -> AnyView {
+        AnyView(NetworkChatView(
+            key: timelineKey,
+            session: await Self.session(transport),
+            model: NetworkTimelineModel(timelineID: timelineKey.objectID, transport: transport)
+        ))
+    }
+}
+#endif

@@ -62,14 +62,14 @@ enum TestEntities {
         NetworkCompatibility(protocolMajor: major ?? (compatible ? 3 : 2), isCompatible: compatible)
     }
 
-    static func ascendant(
+    static func runtime(
         key: NetworkObjectKey,
         name: String,
         health: NetworkBackendHealth = .healthy,
         nodeID: UUID? = nil,
         compatible: Bool = true
-    ) -> NetworkAscendant {
-        NetworkAscendant(
+    ) -> NetworkRuntime {
+        NetworkRuntime(
             key: key,
             name: name,
             summary: "\(name) summary",
@@ -85,7 +85,7 @@ enum TestEntities {
     static func timeline(
         key: NetworkObjectKey,
         title: String,
-        attachedAscendantID: UUID? = nil,
+        runtimeInstanceID: UUID? = nil,
         compatible: Bool = true
     ) -> NetworkTimelineRef {
         NetworkTimelineRef(
@@ -93,7 +93,7 @@ enum TestEntities {
             title: title,
             isArchived: false,
             isPrivate: false,
-            attachedAscendantID: attachedAscendantID,
+            runtimeInstanceID: runtimeInstanceID,
             attachedWorkspaceIDs: [],
             provenance: NetworkProvenance(providerID: key.providerID),
             compatibility: compatibility(compatible: compatible)

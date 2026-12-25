@@ -155,7 +155,7 @@ struct NetworkSettingsView: View {
                     .foregroundStyle(.secondary)
             }
         } footer: {
-            Text("Yakamoz joins as a client: it discovers Ascendants, timelines, and workspaces on the broker and hosts nothing.")
+            Text("Yakamoz joins as a client: it discovers Runtimes, timelines, and workspaces on the broker and hosts nothing.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

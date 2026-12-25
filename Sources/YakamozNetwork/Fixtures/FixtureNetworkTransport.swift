@@ -1,0 +1,70 @@
+#if DEBUG
+import Foundation
+
+/// A network in memory, for snapshots of the user interface. It answers from fixed data
+/// and never opens a connection.
+@MainActor
+public final class FixtureNetworkTransport: GnosticClientTransport, NetworkTurnTransport, NetworkHistoryTransport, NetworkTimelineActions, NetworkInspectionTransport {
+    public let objects: [DiscoveredNetworkObject]
+    public let page: NetworkHistoryPage
+    /// The updates of the Turn that `page` shows as running.
+    public let runningUpdates: [NetworkTurnUpdate]
+    public nonisolated let maximumPromptBytes = 1400
+
+    public init(objects: [DiscoveredNetworkObject], page: NetworkHistoryPage, runningUpdates: [NetworkTurnUpdate] = []) {
+        self.objects = objects
+        self.page = page
+        self.runningUpdates = runningUpdates
+    }
+
+    public func connect(_: NetworkBrokerConfiguration) async throws {}
+    public func disconnect() async {}
+    public func discover() async throws {}
+
+    public func events() async -> AsyncStream<GnosticTransportEvent> {
+        let (stream, continuation) = AsyncStream<GnosticTransportEvent>.makeStream()
+        for object in objects { continuation.yield(.discovered(object)) }
+        return stream
+    }
+
+    public func history(timelineID _: UUID, from _: NetworkHistoryAnchor) async throws -> NetworkHistoryPage { page }
+
+    public func turnUpdates(_: NetworkTurnAddress) async throws -> AsyncThrowingStream<NetworkTurnUpdate, any Error> {
+        AsyncThrowingStream { _ in }
+    }
+
+    public func replayTurn(_: NetworkTurnAddress, after cursor: Int) async throws -> NetworkTurnReplayPage {
+        NetworkTurnReplayPage(updates: runningUpdates.filter { $0.sequence > cursor })
+    }
+
+    public func runTurn(_: NetworkTurnAddress, prompt _: String) async throws { throw refusal }
+    public func cancelTurn(_: NetworkTurnAddress) async throws -> Bool { throw refusal }
+    public func answerPermission(_: String, approved _: Bool, in _: NetworkTurnAddress) async throws { throw refusal }
+
+    public func projectRoots(runtimeInstanceID _: UUID) async throws -> [String] { ["/Users/me/projects"] }
+    public func createTimeline(title _: String, runtimeInstanceID _: UUID, projectPath _: String?) async throws -> UUID { throw refusal }
+    public func renameTimeline(_: UUID, to _: String) async throws { throw refusal }
+    public func workspaceAttachment(workspaceID _: UUID) async throws -> GnosticWorkspaceAttachment { .unavailable }
+    public func workspaceEffectiveStatus(workspaceID _: UUID) async throws -> GnosticWorkspaceEffective { .unavailable }
+    public func attachWorkspace(workspaceID _: UUID, to _: UUID, approved _: Bool) async throws { throw refusal }
+    public func detachWorkspace(workspaceID _: UUID, from _: UUID) async throws { throw refusal }
+
+    public func wireEvents() async throws -> AsyncStream<NetworkWireEvent> {
+        AsyncStream { continuation in
+            for index in 1 ... 3 {
+                continuation.yield(NetworkWireEvent(
+                    kind: "channel", sourceID: "node.fixture", channelID: "turn.updates", payload: #"{"sequence":\#(index)}"#
+                ))
+            }
+        }
+    }
+
+    public func timelineDiagnostics(_: UUID) async throws -> NetworkTimelineDiagnostics {
+        NetworkTimelineDiagnostics(
+            sessionState: "resumable", contextWasLost: false, sessionMessage: nil, journalState: "writable", journalMessage: nil
+        )
+    }
+
+    private var refusal: NetworkCallError { NetworkCallError(reasonCode: "timelineBusy", isRetryable: true) }
+}
+#endif

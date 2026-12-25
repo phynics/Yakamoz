@@ -41,6 +41,8 @@ make test       # generate + run the full test suite (macOS destination)
 make verify     # generate + headless xcodebuild test, failing if zero tests execute
 make check      # import rules that the compiler cannot check (no build)
 make test-network # the network client tests only
+make snapshots  # PNG files of the UI scenes into .build/snapshots
+make run        # run the app with private data and settings
 make e2e        # opt-in: live tests against a private broker and a real Gnostic Node
 
 # Run a single Swift Testing suite or XCTest class:

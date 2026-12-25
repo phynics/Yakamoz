@@ -16,6 +16,8 @@ struct AgentSidebarView: View {
     @Environment(\.uiCoordinator) private var coordinator
     @Environment(\.networkSettings) private var networkSettings
     @Environment(\.networkSession) private var networkSession
+    @Environment(\.networkTimelineStore) private var networkTimelineStore
+    @Environment(\.networkTimelineActions) private var networkTimelineActions
 
     @Query(sort: \AgentModel.createdAt) private var agents: [AgentModel]
     @Query(filter: ConversationListQuery.standardPredicate, sort: \ConversationModel.createdAt, order: .reverse)
@@ -24,6 +26,7 @@ struct AgentSidebarView: View {
     @State private var expandedAgentIds: Set<UUID> = []
     @State private var creationError: String?
     @State private var pendingOperatorDeletion: AgentSidebarGroup?
+    @State private var networkDialogs = NetworkTimelineDialogs()
 
     @Environment(\.openWindow) private var openWindow
 
@@ -48,8 +51,21 @@ struct AgentSidebarView: View {
                 unassignedSection(group)
             }
 
-            if let networkSettings, networkSettings.isEnabled, let networkSession {
-                NetworkSidebarSection(session: networkSession, selection: selection)
+            if let networkSettings, networkSettings.isEnabled, let networkSession,
+               let networkTimelineStore
+            {
+                NetworkSidebarSection(
+                    session: networkSession, timelines: networkTimelineStore,
+                    dialogs: networkDialogs, selection: $selection
+                )
+            }
+        }
+        .background {
+            if let networkSession, let networkTimelineActions {
+                NetworkTimelineDialogsView(
+                    dialogs: networkDialogs, session: networkSession, actions: networkTimelineActions,
+                    onOpen: { selection = .network(.timeline($0)) }
+                )
             }
         }
         .animation(.default, value: conversations.map(\.id))

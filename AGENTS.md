@@ -21,6 +21,8 @@ make verify     # generate + headless xcodebuild test, failing if zero tests exe
 make test TEST_FILTER=InspectableChatIntegrationTests   # single suite/class, either bundle
 make check            # import rules that the compiler cannot check; needs no build
 make test-network     # YakamozNetwork tests only: the fast loop for network work
+make snapshots        # PNG + accessibility text of each UI scene into .build/snapshots
+make run              # run the app with private data and settings
 make e2e              # opt-in live tests against a private broker and a real Gnostic Node
 ```
 
@@ -51,6 +53,11 @@ The fixture agent answers `fixture reply: <prompt>`. Markers in the prompt chang
 `[fixture:wait]` runs until it is cancelled (at most 20 s), `[fixture:plan]`,
 `[fixture:thought]`, `[fixture:terminal-error]`. It remembers a cancellation for the whole
 Timeline, so each live test must create its own Timeline.
+
+After a change to a view, add or update a scene in `Sources/Yakamoz/Debug/SnapshotScenes.swift`,
+run `make snapshots`, and look at the PNG files. The `.txt` files hold what VoiceOver reads.
+Never start the built app directly: it opens the user's own store in
+`~/Library/Application Support/me.atkn.Yakamoz`. Use `make run`.
 
 ## Boundaries
 

@@ -5,6 +5,8 @@ import SwiftUI
 struct ComposerView: View {
     @Binding var text: String
     let isSending: Bool
+    /// The stop request was sent. A second one has no use.
+    var isStopping = false
     let onSend: () -> Void
     let onCancel: () -> Void
     /// Bumped by the parent (after a send, or via the composer-focus command) to return
@@ -51,7 +53,7 @@ struct ComposerView: View {
                     .font(.title2)
             }
             .buttonStyle(.plain)
-            .disabled(!isSending && !canSend)
+            .disabled(isStopping || (!isSending && !canSend))
             .help(isDisabled ? (disabledReason ?? "Sending is disabled.") : "")
             .accessibilityLabel(isSending ? "Stop" : "Send")
         }

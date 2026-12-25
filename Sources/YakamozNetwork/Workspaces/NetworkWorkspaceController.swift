@@ -79,7 +79,7 @@ public final class NetworkWorkspaceController {
 
     /// Attaches `workspaceID` to `timelineID` after the caller's explicit approval.
     ///
-    /// - Returns: `true` when the Ascendant accepted the attachment.
+    /// - Returns: `true` when the Runtime accepted the attachment.
     @discardableResult
     public func attach(workspaceID: UUID, to timelineID: UUID) async -> Bool {
         await perform {

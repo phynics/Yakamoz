@@ -1,0 +1,68 @@
+import Foundation
+import Testing
+@testable import YakamozNetwork
+
+@Suite("New Timeline form")
+@MainActor
+struct NewTimelineFormTests {
+    @MainActor
+    private final class Actions: NetworkTimelineActions {
+        var folders: [String] = []
+        var refusal: NetworkCallError?
+        private(set) var created: [(title: String, runtime: UUID, path: String?)] = []
+        let newID = UUID()
+
+        func projectRoots(runtimeInstanceID _: UUID) async throws -> [String] { folders }
+        func createTimeline(title: String, runtimeInstanceID: UUID, projectPath: String?) async throws -> UUID {
+            if let refusal { throw refusal }
+            created.append((title, runtimeInstanceID, projectPath))
+            return newID
+        }
+        func renameTimeline(_: UUID, to _: String) async throws {}
+    }
+
+    private let actions = Actions()
+    private let runtime = UUID()
+
+    @Test func `needs a title and a Runtime`() async {
+        let form = NewTimelineForm(actions: actions)
+        form.title = "  "
+        await form.selectRuntime(runtime)
+        #expect(!form.canCreate)
+        form.title = "Chat"
+        #expect(form.canCreate)
+        await form.selectRuntime(nil)
+        #expect(!form.canCreate)
+    }
+
+    @Test func `an empty folder means scratch`() async {
+        let form = NewTimelineForm(actions: actions)
+        form.title = " Chat "
+        await form.selectRuntime(runtime)
+        #expect(await form.create() == actions.newID)
+        #expect(actions.created.map(\.title) == ["Chat"])
+        #expect(actions.created.map(\.path) == [nil])
+    }
+
+    @Test func `another Runtime clears the folder`() async {
+        actions.folders = ["/work"]
+        let form = NewTimelineForm(actions: actions)
+        await form.selectRuntime(runtime)
+        #expect(form.allowedFolders == ["/work"])
+        form.folder = "/work/a"
+        await form.selectRuntime(UUID())
+        #expect(form.folder.isEmpty)
+    }
+
+    @Test func `a refusal keeps the form and shows the reason`() async {
+        actions.refusal = NetworkCallError(reasonCode: "projectNotAllowed")
+        let form = NewTimelineForm(actions: actions)
+        form.title = "Chat"
+        await form.selectRuntime(runtime)
+        form.folder = "/etc"
+        #expect(await form.create() == nil)
+        #expect(form.errorMessage == "The operator of the Node does not allow this folder.")
+        #expect(form.folder == "/etc")
+        #expect(form.canCreate)
+    }
+}

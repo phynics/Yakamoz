@@ -53,14 +53,14 @@ public enum NetworkEntityStatus: Equatable, Sendable {
         return "Its Node advertised an unusable object for protocol \(major)."
     }
 
-    /// Resolves the status of an Ascendant.
-    public static func of(_ ascendant: NetworkAscendant, isOffline: Bool) -> NetworkEntityStatus {
-        if !ascendant.compatibility.isCompatible {
-            return .incompatible(protocolMajor: ascendant.compatibility.protocolMajor)
+    /// Resolves the status of a Runtime.
+    public static func of(_ runtime: NetworkRuntime, isOffline: Bool) -> NetworkEntityStatus {
+        if !runtime.compatibility.isCompatible {
+            return .incompatible(protocolMajor: runtime.compatibility.protocolMajor)
         }
         if isOffline { return .offline }
-        if ascendant.backendHealth == .failed {
-            return .degraded("The Ascendant's backend has failed; its Node may be reconstructing it.")
+        if runtime.backendHealth == .failed {
+            return .degraded("The Runtime's backend has failed; its Node may be reconstructing it.")
         }
         return .live
     }
@@ -89,20 +89,29 @@ public enum NetworkEntityStatus: Equatable, Sendable {
 /// Whether a network Timeline's composer may send a Network turn.
 public enum NetworkChatAvailability: Equatable, Sendable {
     case ready
-    /// Sending is blocked; `reason` is shown next to the disabled composer.
+    /// The Node can give the history, but no Turn can start.
+    case readOnly(reason: String)
+    /// The Timeline cannot be reached.
     case blocked(reason: String)
 
-    /// The blocking reason, or `nil` when ready.
+    /// Why sending is not possible, or `nil` when ready. It is shown next to the composer.
     public var reason: String? {
-        if case let .blocked(reason) = self { return reason }
-        return nil
+        switch self {
+        case .ready: nil
+        case let .readOnly(reason), let .blocked(reason): reason
+        }
+    }
+
+    public var canReadHistory: Bool {
+        if case .blocked = self { false } else { true }
     }
 
     /// Resolves availability, most fundamental blocker first.
     public static func resolve(
         connection: NetworkConnectionState,
         status: NetworkEntityStatus,
-        isArchived: Bool
+        isArchived: Bool,
+        hasRuntime: Bool = true
     ) -> NetworkChatAvailability {
         guard connection.isOnline else {
             return .blocked(reason: "Not connected to the network (\(connection.label.lowercased())).")
@@ -116,7 +125,10 @@ public enum NetworkChatAvailability: Equatable, Sendable {
             break
         }
         if isArchived {
-            return .blocked(reason: "This timeline is archived.")
+            return .readOnly(reason: "This timeline is archived.")
+        }
+        guard hasRuntime else {
+            return .readOnly(reason: "The Runtime of this Timeline is not on the network, so it cannot run Turns.")
         }
         return .ready
     }
@@ -216,9 +228,9 @@ public extension NetworkCatalogState {
         sortedTimelines.filter { $0.attachedWorkspaceIDs.contains(workspace.key.objectID) }
     }
 
-    /// The Ascendant a timeline is attached to, when it is listed under the same provider.
-    func ascendant(for timeline: NetworkTimelineRef) -> NetworkAscendant? {
-        guard let ascendantID = timeline.attachedAscendantID else { return nil }
-        return ascendants[NetworkObjectKey(objectID: ascendantID, providerID: timeline.key.providerID)]
+    /// The Runtime a timeline is attached to, when it is listed under the same provider.
+    func runtime(for timeline: NetworkTimelineRef) -> NetworkRuntime? {
+        guard let runtimeID = timeline.runtimeInstanceID else { return nil }
+        return runtimes[NetworkObjectKey(objectID: runtimeID, providerID: timeline.key.providerID)]
     }
 }
