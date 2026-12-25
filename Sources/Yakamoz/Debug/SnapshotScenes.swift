@@ -141,7 +141,8 @@ struct SnapshotScene {
         page: .init(entries: [
             ("cancelled", NetworkTurnOutcome.cancelled), ("ended", .endedUnspecified), ("unknown", .insertionUnknown),
             ("unavailable", .unavailable), ("failed", .failed(reasonCode: nil, message: nil)),
-        ].flatMap { id, outcome in [entry(id, .prompt("Turn: \(id)")), entry(id, .outcome(outcome))] })
+        ].flatMap { id, outcome in [entry(id, .prompt("Turn: \(id)")), entry(id, .outcome(outcome))] }
+            + [entry("cut", .prompt("Turn: end not loaded")), entry("cut", .answer("The first part"))])
     )
 
     /// The view must load none of these images.

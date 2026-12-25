@@ -6,6 +6,9 @@ public struct NetworkTranscriptTurn: Sendable, Equatable, Identifiable {
     public enum Phase: Sendable, Equatable {
         case running
         case ended(NetworkTurnOutcome)
+        /// It ended, but a history read failed before its end.
+        /// ``NetworkTimelineModel/loadLater()`` continues there.
+        case endNotLoaded
         /// The Node did not start it. ``NetworkTimelineModel/retry(_:)`` sends it again.
         case refused(NetworkCallError)
         case observationLost(NetworkCallError)
@@ -101,7 +104,7 @@ public final class NetworkTimelineModel {
                 id: past.id, prompt: past.prompt,
                 segments: past.answer.isEmpty ? [] : [.text(past.answer)],
                 tools: [], plans: [], pendingPermissions: [],
-                phase: past.outcome.map { .ended($0) } ?? .running,
+                phase: past.outcome.map { .ended($0) } ?? (past.isRunning ? .running : .endNotLoaded),
                 startedAt: past.timestamp, isStopping: false
             )
         }
@@ -128,7 +131,8 @@ public final class NetworkTimelineModel {
             switch turn.end {
             case let .refused(error): .refused(error)
             case let .observationLost(error): .observationLost(error)
-            case .finished, .detached, nil: .running
+            case .finished: .endNotLoaded
+            case .detached, nil: .running
             }
         }
         let isEnded = if case .ended = phase { true } else { false }

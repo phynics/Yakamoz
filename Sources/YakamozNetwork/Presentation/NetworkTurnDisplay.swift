@@ -5,6 +5,8 @@ public struct NetworkTurnNotice: Equatable, Sendable {
         case tryAgain
         /// Attaches to the same Turn again.
         case checkAgain
+        /// Reads the part of history that is missing.
+        case loadRest
     }
 
     public let text: String
@@ -44,6 +46,8 @@ public extension NetworkTranscriptTurn {
             NetworkTurnNotice(text: "The Node could not read how this Turn ended.", isError: true)
         case let .ended(.failed(reasonCode, message)):
             NetworkTurnNotice(text: message ?? reasonCode.map { "The Turn failed (\($0))." } ?? "The Turn failed.", isError: true)
+        case .endNotLoaded:
+            NetworkTurnNotice(text: "The end of this Turn is not loaded.", isError: false, action: .loadRest)
         case let .refused(error):
             NetworkTurnNotice(text: error.localizedDescription, isError: true, action: error.isRetryable ? .tryAgain : nil)
         case let .observationLost(error):

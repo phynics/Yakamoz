@@ -94,6 +94,8 @@ private struct NetworkTurnView: View {
             switch notice.action {
             case .tryAgain: Button("Try Again") { model.retry(turn.id) }
             case .checkAgain: Button("Check Again") { model.retry(turn.id) }
+            case .loadRest:
+                Button("Load the Rest") { Task { await model.loadLater() } }.disabled(model.isLoadingHistory)
             case nil: EmptyView()
             }
         }

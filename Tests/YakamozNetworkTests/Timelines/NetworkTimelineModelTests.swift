@@ -434,6 +434,34 @@ struct NetworkTimelineModelTests {
         #expect(model.errorMessage != nil)
     }
 
+    // MARK: - Incomplete history
+
+    @Test func `a Turn whose end did not load is not running and can be loaded`() async throws {
+        transport.historyResults = [.success(.init(entries: whole("a"), endCursor: "e"))]
+        await model.loadNewest()
+        model.send("hi")
+        try await transport.wait(for: .run("one", prompt: "hi"))
+        transport.historyResults = [
+            .success(.init(entries: [entry("other", .prompt("long")), entry("other", .answer("part "))], endCursor: "e1", hasMore: true)),
+            .failure(NetworkCallError(reasonCode: "callTimedOut")),
+        ]
+        transport.emit(.init(sequence: 1, outcome: .completed), for: "one")
+        try await eventually("the failed read") { model.errorMessage != nil && !model.isLoadingHistory }
+        #expect(!model.isBusy)
+        #expect(model.turns.map(\.id) == ["a", "other", "one"])
+        #expect(!model.turns.contains { $0.phase == .running })
+        #expect(model.turns[1].notice != nil)
+
+        transport.historyResults = [.success(.init(
+            entries: [entry("other", .answer("two")), entry("other", .outcome(.completed))] + whole("one"), endCursor: "e2"
+        ))]
+        await model.loadLater()
+        #expect(transport.calls.last == .history(.after("e1")))
+        #expect(model.turns.map(\.phase) == [.ended(.completed), .ended(.completed), .ended(.completed)])
+        #expect(model.turns[1].segments == [.text("part two")])
+        #expect(model.errorMessage == nil)
+    }
+
     // MARK: - Draft
 
     @Test func `each Timeline keeps its own draft`() {
