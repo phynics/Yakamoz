@@ -25,8 +25,8 @@ taxonomy, no status lines — GitHub already tracks open/closed.
 - **Implement** — one issue at a time; keep the change scoped to the issue. TDD throughout:
   red → green → refactor.
 - **Verify** — `make verify` is required for any change touching `Sources/`, `Tests/`, or
-  `project.yml`; it must be green (trust it over bare `swift test`). Docs-only changes are
-  gated by CI on push; run `make verify` locally only when you want the evidence.
+  `project.yml`; it must be green before the merge (trust it over bare `swift test`). CI is
+  turned off, so nothing else runs it. Docs-only changes need only `make check`.
 - **Review** — review the landed change with fresh context, correctness first. Every finding
   becomes a new issue **unless** it is fixed in the same change, in which case it is noted in
   the resolution comment.
@@ -58,7 +58,7 @@ work. Commit per issue at the end:
 
 ## Vocabulary and decisions
 
-- [`CONTEXT.md`](../CONTEXT.md) — the domain glossary. Yakamoz-owned terms only;
-  PositronicKit owns its own vocabulary.
+- [`CONTEXT.md`](../CONTEXT.md) — the domain glossary: how the terms of Gnostic appear in Yakamoz.
+  Gnostic owns the vocabulary.
 - [`docs/adr/`](adr/) — one-paragraph decisions that are hard to reverse, surprising without
   context, and the result of a real trade-off. Most changes do not need one.

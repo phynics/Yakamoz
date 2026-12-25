@@ -3,9 +3,9 @@
 Yakamoz is a standalone repository. Product, feature, and architecture detail:
 [README.md](README.md).
 
-Local, non-sandboxed, single-user macOS SwiftUI showcase app driving `PositronicKit`.
-No server — local workspaces live on disk; the optional Gnostic client (`YakamozNetwork`)
-only browses a remote network and persists nothing locally (ADR 0002).
+Non-sandboxed, single-user macOS SwiftUI client for Gnostic networks (ADR 0004). The client
+(`YakamozNetwork`) finds Nodes, runs Turns on their Timelines, and stores no network content.
+There is no local chat (ADR 0005).
 
 ## Build notes
 
@@ -18,20 +18,20 @@ make build      # generate + build the app
 make test       # generate + run the full test suite (macOS destination)
 make verify     # generate + headless xcodebuild test, failing if zero tests execute
 
-make test TEST_FILTER=InspectableChatIntegrationTests   # single suite/class, either bundle
+make test TEST_FILTER=NetworkTurnRunnerTests   # single suite
 make check            # import rules that the compiler cannot check; needs no build
-make test-network     # YakamozNetwork tests only: the fast loop for network work
+make test-network     # the same tests without a build of the app: the fast loop
 make snapshots        # PNG + accessibility text of each UI scene into .build/snapshots
 make run              # run the app with private data and settings
 make e2e              # opt-in live tests against a private broker and a real Gnostic Node
 ```
 
-`TEST_FILTER` matches a suite/class name in **either** test bundle; `make test` fails when the
-filter matches nothing (xcodebuild exits 0 after running zero tests).
+`TEST_FILTER` matches the type name of a suite; `make test` fails when the filter matches nothing
+(xcodebuild exits 0 after running zero tests).
 
 Gotchas: run `make generate` after editing `project.yml`; trust `make verify` (a bare
-`swift test` can pass having run **0** tests); if a build fails with `missing Metal
-Toolchain`, run `xcodebuild -downloadComponent MetalToolchain` once.
+`swift test` can pass having run **0** tests). A test that needs a `UserDefaults` suite names it
+with `temporarySuiteName()`, so that no file stays in the user's `~/Library/Preferences`.
 
 Gotcha — XcodeGen presets (issue #35): xcodegen finds its `SettingPresets` relative to the
 path it was *invoked* by, so a symlinked install (e.g. a Nix profile's
@@ -56,28 +56,27 @@ Timeline, so each live test must create its own Timeline.
 
 After a change to a view, add or update a scene in `Sources/Yakamoz/Debug/SnapshotScenes.swift`,
 run `make snapshots`, and look at the PNG files. The `.txt` files hold what VoiceOver reads.
-Never start the built app directly: it opens the user's own store in
-`~/Library/Application Support/me.atkn.Yakamoz`. Use `make run`.
+Never start the built app directly: it uses the user's own settings and connects to their broker.
+Use `make run`. Never delete files under `~/Library`; files of the former local chat are there
+too (ADR 0005).
 
 ## Boundaries
 
-App target (`Sources/Yakamoz`) imports only SwiftUI/SwiftData/`YakamozCore`/`YakamozNetwork`,
-never a `PositronicKit` or Gnostic type (README "Architecture boundary"). The Gnostic
-client lives in `YakamozNetwork`, which depends on `YakamozCore` one-way;
+`make check` enforces the rules for Gnostic and PositronicKit imports under `Sources`; it does not
+read `Tests`. The app target (`Sources/Yakamoz`) holds views and their
+wiring. It imports Apple frameworks, `MarkdownUI` and `YakamozNetwork`, never a Gnostic module.
+Everything else is in `YakamozNetwork`;
 `Sources/YakamozNetwork/Transport/LiveGnosticClientTransport.swift` is the only file under
 `Sources/` that imports a Gnostic module (`LiveGnosticClientTransportMappingTests.swift` is
-the one test exception; its mapping tests are offline). Put reusable logic in `YakamozCore`/`YakamozNetwork` or upstream in
-`PositronicKit`, not the app. Match a file's existing test framework; don't mix within a
-file.
+the one test exception; its mapping tests are offline). No file imports a `PositronicKit` module:
+Gnostic brings that package along for its Nodes. Match a file's existing test framework; don't mix
+within a file.
 
-Dependencies resolve from released versions: `PositronicKit` is pinned in `project.yml` to
-an exact semver (`exactVersion`), never a local path. To develop against an unreleased
-PositronicKit change, use an Xcode local package override in your working copy only; do not
-commit a path dependency. `Gnostic` 0.5.0 is unreleased, so `Gnostic` may use a `revision:`
-pin until it ships (#42, ADR 0004); path dependencies stay banned. It is pinned to commit
-`b4c7aa533f24b8397414b3f1415d0a0d553522d0` (protocol major 3), which is built against
-`PositronicKit` `7.0.0-rc.3`, the version Yakamoz pins. Moving either pin requires moving
-the other in the same commit, because SwiftPM admits exactly one exact pin per package.
+Dependencies resolve from released versions, never from a local path. `Gnostic` 0.5.0 is
+unreleased, so `Gnostic` may use a `revision:` pin until it ships (#42, ADR 0004). It is pinned to
+commit `b4c7aa533f24b8397414b3f1415d0a0d553522d0` (protocol major 3). To develop against an
+unreleased Gnostic change, use an Xcode local package override in your working copy only; do not
+commit a path dependency. Moving the pin is work with its own issue.
 
 ## Workflow
 
@@ -88,8 +87,8 @@ directory. The loop is **issue → implement → review → issue → …**.
 - **Plan** — put the spec (context, acceptance criteria, verification) in the issue before
   implementing.
 - **Implement** — one issue at a time, scoped to the issue; TDD red → green → refactor.
-- **Verify** — `make verify` for changes touching `Sources/`, `Tests/`, or `project.yml`;
-  CI gates docs-only changes.
+- **Verify** — `make verify` for changes touching `Sources/`, `Tests/`, or `project.yml`,
+  before the merge, because CI is turned off. Docs-only changes need `make check`.
 - **Review** — fresh context, correctness first; findings become issues unless fixed in the
   same change.
 - **Close** — resolution note with verification evidence, then close.

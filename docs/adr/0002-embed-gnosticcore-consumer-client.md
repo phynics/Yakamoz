@@ -2,8 +2,8 @@
 
 Amended by [ADR 0004](0004-yakamoz-is-a-gnostic-client.md): the client is now the product,
 not a mode. Gnostic's public client library has landed, so `YakamozNetwork` links
-`GnosticClient` and `GnosticProtocol`, and `GnosticCore` only for the types their public
-signatures name.
+`GnosticClient` and `GnosticProtocol`, and no longer `GnosticCore`. It stores the broker settings
+and the password, and no reconnect reference.
 
 Yakamoz gains a Gnostic client mode by linking `GnosticCore` and Axoloty inside a dedicated
 `YakamozNetwork` module, and acting strictly as a consumer: it discovers advertised objects
