@@ -172,6 +172,11 @@ public final class NetworkClientSession {
         catalog.object(for: key) != nil
     }
 
+    /// The live Runtimes that can get a new Timeline.
+    public var usableRuntimes: [NetworkRuntime] {
+        catalog.sortedRuntimes.filter(\.compatibility.isCompatible)
+    }
+
     /// The live Timeline with this ID, for example one that was just created.
     public func timeline(id: UUID) -> NetworkTimelineRef? {
         let matches = catalog.timelines.values.filter { $0.key.objectID == id }

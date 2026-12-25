@@ -30,15 +30,12 @@ struct NetworkTimelineDialogsView: View {
 
     @State private var errorMessage: String?
 
-    private var runtimes: [NetworkRuntime] {
-        session.catalog.sortedRuntimes.filter(\.compatibility.isCompatible)
-    }
-
     var body: some View {
         Color.clear
             .sheet(isPresented: $dialogs.isCreating) {
                 NewTimelineSheet(
-                    form: NewTimelineForm(actions: actions), runtimes: runtimes, onCreate: { dialogs.createdID = $0 }
+                    form: NewTimelineForm(actions: actions), runtimes: session.usableRuntimes,
+                    onCreate: { dialogs.createdID = $0 }
                 )
             }
             .onChange(of: dialogs.createdID.flatMap(session.timeline(id:))?.key) { _, key in

@@ -19,6 +19,13 @@ public struct NetworkTurnNotice: Equatable, Sendable {
 }
 
 public extension NetworkTranscriptTurn {
+    /// What a running Turn does now. `nil` while it only waits for an answer of the user.
+    var activity: String? {
+        guard phase == .running else { return nil }
+        if isStopping { return "Stopping…" }
+        return pendingPermissions.isEmpty ? "Working…" : nil
+    }
+
     /// `nil` for a running Turn and for a completed Turn.
     var notice: NetworkTurnNotice? {
         switch phase {

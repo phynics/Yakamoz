@@ -103,7 +103,7 @@ struct NetworkSidebarSection: View {
                     .buttonStyle(.borderless)
                     .help("New Timeline")
                     .accessibilityLabel("New Timeline")
-                    .disabled(content.runtimes.isEmpty)
+                    .disabled(session.usableRuntimes.isEmpty)
                 Button {
                     Task { await session.forceRefresh() }
                 } label: {

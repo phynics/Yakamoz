@@ -455,4 +455,15 @@ struct NetworkClientSessionTests {
         let connects = await transport.connectCount
         #expect(connects == 1)
     }
+
+    @Test("Only a live, compatible Runtime can get a new Timeline")
+    func usableRuntimes() async {
+        let transport = FakeGnosticTransport()
+        let session = makeSession(transport: transport)
+        await session.start()
+        await session.ingest(.discovered(.runtime(TestEntities.runtime(key: TestEntities.key(UUID()), name: "Old", compatible: false))))
+        #expect(session.usableRuntimes.isEmpty)
+        await session.ingest(.discovered(.runtime(TestEntities.runtime(key: TestEntities.key(UUID()), name: "New"))))
+        #expect(session.usableRuntimes.map(\.name) == ["New"])
+    }
 }

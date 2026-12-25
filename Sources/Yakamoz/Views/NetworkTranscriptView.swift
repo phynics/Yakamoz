@@ -54,12 +54,13 @@ private struct NetworkTurnView: View {
                 NetworkPermissionView(permission: permission) { approved in
                     Task { await model.answer(permission, in: turn.id, approved: approved) }
                 }
+                .disabled(turn.isStopping)
             }
 
-            if turn.phase == .running, turn.pendingPermissions.isEmpty {
+            if let activity = turn.activity {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
-                    Text(turn.isStopping ? "Stopping…" : "Working…")
+                    Text(activity)
                     Text(turn.startedAt, style: .timer).monospacedDigit()
                 }
                 .foregroundStyle(.secondary)

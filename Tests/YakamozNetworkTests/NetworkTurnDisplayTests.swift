@@ -20,6 +20,20 @@ struct NetworkTurnDisplayTests {
         #expect(notice(.ended(.insertionUnknown))?.action == nil)
     }
 
+    @Test func `a Turn that waits for permission shows that it is stopping`() {
+        func activity(_ phase: NetworkTranscriptTurn.Phase, isAsking: Bool = false, isStopping: Bool = false) -> String? {
+            NetworkTranscriptTurn(
+                id: "1", prompt: "", segments: [], tools: [], plans: [],
+                pendingPermissions: isAsking ? [.init(id: "1", toolCallID: "t", title: "Run", status: .pending)] : [],
+                phase: phase, startedAt: .now, isStopping: isStopping
+            ).activity
+        }
+        #expect(activity(.running) == "Working…")
+        #expect(activity(.running, isAsking: true) == nil)
+        #expect(activity(.running, isAsking: true, isStopping: true) == "Stopping…")
+        #expect(activity(.ended(.completed)) == nil)
+    }
+
     @Test func `a failure shows the message of the Runtime first`() {
         #expect(notice(.ended(.failed(reasonCode: "x", message: "Disk full")))?.text == "Disk full")
         #expect(notice(.ended(.failed(reasonCode: "x", message: nil)))?.text == "The Turn failed (x).")
