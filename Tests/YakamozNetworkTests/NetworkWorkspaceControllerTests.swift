@@ -138,4 +138,54 @@ struct NetworkWorkspaceControllerTests {
         }
         #expect(!reason.isEmpty)
     }
+
+    // Issue #68, gap-5.
+    @Test("A call and its failure belong to one Timeline")
+    func stateBelongsToOneTimeline() async throws {
+        let transport = FakeGnosticTransport()
+        await transport.gateNextAttach()
+        await transport.failNextAttach(.workspaceUnavailable("the workspace vanished"))
+        let controller = NetworkWorkspaceController(transport: transport)
+        let (timeline, other) = (UUID(), UUID())
+
+        let attach = Task { await controller.attach(workspaceID: UUID(), to: timeline, name: "app") }
+        while await !transport.isAttachWaiting { await Task.yield() }
+        #expect(controller.isWorking(on: timeline))
+        #expect(!controller.isWorking(on: other))
+
+        // A call on another Timeline neither ends the state of this one nor hides its failure.
+        #expect(await controller.detach(workspaceID: UUID(), from: other))
+        #expect(controller.isWorking(on: timeline))
+
+        await transport.releaseAttach()
+        #expect(await attach.value == false)
+        #expect(!controller.isWorking(on: timeline))
+        #expect(controller.failure(on: other) == nil)
+        let failure = try #require(controller.failure(on: timeline))
+        #expect(failure.title.contains("“app”"))
+        #expect(failure.message.contains("the workspace vanished"))
+        #expect(await controller.detach(workspaceID: UUID(), from: other))
+        #expect(controller.failure(on: timeline) == failure)
+
+        controller.dismissFailure(on: timeline)
+        #expect(controller.failure(on: timeline) == nil)
+    }
+
+    @Test("A Timeline works until its last call ends")
+    func overlappingCallsOnOneTimeline() async {
+        let transport = FakeGnosticTransport()
+        await transport.gateNextAttach()
+        let controller = NetworkWorkspaceController(transport: transport)
+        let timeline = UUID()
+
+        let attach = Task { await controller.attach(workspaceID: UUID(), to: timeline) }
+        while await !transport.isAttachWaiting { await Task.yield() }
+        // A second window can have its confirmation open already.
+        #expect(await controller.detach(workspaceID: UUID(), from: timeline))
+        #expect(controller.isWorking(on: timeline))
+
+        await transport.releaseAttach()
+        #expect(await attach.value)
+        #expect(!controller.isWorking(on: timeline))
+    }
 }

@@ -12,7 +12,7 @@ import YakamozNetwork
 struct NetworkWorkspaceMenu: View {
     let timelineKey: NetworkObjectKey
     let session: NetworkClientSession
-    @Bindable var controller: NetworkWorkspaceController
+    let controller: NetworkWorkspaceController
 
     @State private var pendingAttach: NetworkWorkspaceRef?
 
@@ -20,6 +20,8 @@ struct NetworkWorkspaceMenu: View {
         guard case let .timeline(timeline)? = session.object(for: timelineKey) else { return [] }
         return timeline.attachedWorkspaceIDs
     }
+
+    private var isWorking: Bool { controller.isWorking(on: timelineKey.objectID) }
 
     var body: some View {
         let content = NetworkWorkspaceMenuContent(catalog: session.catalog, attachedIDs: attachedIDs)
@@ -38,7 +40,12 @@ struct NetworkWorkspaceMenu: View {
                                 Text("ID \(workspace.id.uuidString.lowercased())")
                             }
                             Button("Detach", role: .destructive) {
-                                Task { await controller.detach(workspaceID: workspace.id, from: timelineKey.objectID) }
+                                Task {
+                                    await controller.detach(
+                                        workspaceID: workspace.id, from: timelineKey.objectID,
+                                        name: workspace.workspace?.displayName
+                                    )
+                                }
                             }
                         }
                     }
@@ -52,7 +59,7 @@ struct NetworkWorkspaceMenu: View {
                 }
             }
         } label: {
-            if controller.isWorking {
+            if isWorking {
                 ProgressView()
                     .controlSize(.small)
             } else {
@@ -60,7 +67,7 @@ struct NetworkWorkspaceMenu: View {
                     .labelStyle(.titleAndIcon)
             }
         }
-        .disabled(controller.isWorking)
+        .disabled(isWorking)
         .help(content.attached.isEmpty
             ? "Attach a network workspace to this timeline"
             : "\(content.attached.count) network workspace\(content.attached.count == 1 ? "" : "s") attached")
@@ -78,9 +85,13 @@ struct NetworkWorkspaceMenu: View {
         ) {
             if let workspace = pendingAttach {
                 Button("Attach") {
-                    let workspaceID = workspace.key.objectID
                     pendingAttach = nil
-                    Task { await controller.attach(workspaceID: workspaceID, to: timelineKey.objectID) }
+                    Task {
+                        await controller.attach(
+                            workspaceID: workspace.key.objectID, to: timelineKey.objectID,
+                            name: workspace.displayName
+                        )
+                    }
                 }
             }
             Button("Cancel", role: .cancel) {
@@ -91,7 +102,10 @@ struct NetworkWorkspaceMenu: View {
                 Text("The remote Runtime will be able to use its tools (\(workspace.trustLevel.displayName.lowercased())) during turns on this timeline.")
             }
         }
-        .errorAlert("Couldn't Update Workspace", message: $controller.errorMessage)
+        .errorAlert("\(controller.failure(on: timelineKey.objectID)?.title ?? "")", message: Binding(
+            get: { controller.failure(on: timelineKey.objectID)?.message },
+            set: { if $0 == nil { controller.dismissFailure(on: timelineKey.objectID) } }
+        ))
     }
 
     @ViewBuilder

@@ -87,6 +87,20 @@ actor FakeGnosticTransport: GnosticClientTransport {
     private var effectiveStatuses: [UUID: GnosticWorkspaceEffective] = [:]
     private var attachError: GnosticTransportError?
     private var detachError: GnosticTransportError?
+    private var shouldGateAttach = false
+    private var attachGate: CheckedContinuation<Void, Never>?
+
+    /// Makes the next `attachWorkspace` suspend until ``releaseAttach()`` is called.
+    func gateNextAttach() {
+        shouldGateAttach = true
+    }
+
+    func releaseAttach() {
+        attachGate?.resume()
+        attachGate = nil
+    }
+
+    var isAttachWaiting: Bool { attachGate != nil }
 
     func setAttachment(_ status: GnosticWorkspaceAttachment, for workspaceID: UUID) {
         attachmentStatuses[workspaceID] = status
@@ -114,6 +128,10 @@ actor FakeGnosticTransport: GnosticClientTransport {
 
     func attachWorkspace(workspaceID: UUID, to timelineID: UUID, approved: Bool) async throws {
         guard approved else { throw GnosticTransportError.workspaceApprovalRequired }
+        if shouldGateAttach {
+            shouldGateAttach = false
+            await withCheckedContinuation { attachGate = $0 }
+        }
         if let attachError {
             self.attachError = nil
             throw attachError
