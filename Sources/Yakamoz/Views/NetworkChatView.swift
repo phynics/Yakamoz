@@ -10,6 +10,9 @@ struct NetworkChatView: View {
     let model: NetworkTimelineModel
 
     @Environment(\.networkWorkspaceController) private var workspaceController
+    @Environment(\.networkInspection) private var inspection
+    @Environment(\.uiCoordinator) private var coordinator
+    @SceneStorage("networkInspector.isOpen") private var isInspectorOpen = false
     @State private var draft = ""
     @State private var composerFocusToken = 0
 
@@ -65,12 +68,23 @@ struct NetworkChatView: View {
         .navigationTitle(timeline?.title ?? "Network Timeline")
         .navigationSubtitle(runtime.map { "Network · \($0.name)" } ?? "Network")
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Inspector", systemImage: "sidebar.trailing") { isInspectorOpen.toggle() }
+                    .help(isInspectorOpen ? "Hide inspector (⌘I)" : "Show inspector (⌘I)")
+            }
             if let workspaceController, timeline != nil {
                 ToolbarItem(placement: .automatic) {
                     NetworkWorkspaceMenu(timelineKey: key, session: session, controller: workspaceController)
                 }
             }
         }
+        .inspector(isPresented: $isInspectorOpen) {
+            if let inspection {
+                NetworkInspectorView(timelineID: key.objectID, isOnline: session.state == .online, transport: inspection)
+                    .inspectorColumnWidth(min: 280, ideal: 360, max: 640)
+            }
+        }
+        .onChange(of: coordinator.toggleInspectorToken) { isInspectorOpen.toggle() }
         // Runs again when the Timeline or its Runtime comes back, which also finds a lost Turn.
         .task(id: availability) {
             session.openSession(key)

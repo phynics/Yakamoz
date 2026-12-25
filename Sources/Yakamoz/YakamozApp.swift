@@ -61,6 +61,11 @@ private struct NetworkTimelineStoreKey: EnvironmentKey {
     static let defaultValue: NetworkTimelineStore? = nil
 }
 
+/// Typed environment key for the diagnostics and the raw events of the network.
+private struct NetworkInspectionKey: EnvironmentKey {
+    static let defaultValue: (any NetworkInspectionTransport)? = nil
+}
+
 /// Typed environment key for creating and renaming network Timelines.
 private struct NetworkTimelineActionsKey: EnvironmentKey {
     static let defaultValue: (any NetworkTimelineActions)? = nil
@@ -122,6 +127,11 @@ extension EnvironmentValues {
         set { self[NetworkTimelineActionsKey.self] = newValue }
     }
 
+    var networkInspection: (any NetworkInspectionTransport)? {
+        get { self[NetworkInspectionKey.self] }
+        set { self[NetworkInspectionKey.self] = newValue }
+    }
+
     var networkWorkspaceController: NetworkWorkspaceController? {
         get { self[NetworkWorkspaceControllerKey.self] }
         set { self[NetworkWorkspaceControllerKey.self] = newValue }
@@ -151,6 +161,7 @@ struct YakamozApp: App {
     private let networkSession: NetworkClientSession
     private let networkTimelineStore: NetworkTimelineStore
     private let networkTimelineActions: any NetworkTimelineActions
+    private let networkInspection: any NetworkInspectionTransport
     private let networkWorkspaceController: NetworkWorkspaceController
     private let setupError: String?
 
@@ -200,6 +211,7 @@ struct YakamozApp: App {
         self.toolApprover = toolApprover
         networkTimelineStore = NetworkTimelineStore(transport: networkTransport)
         networkTimelineActions = networkTransport
+        networkInspection = networkTransport
         networkWorkspaceController = NetworkWorkspaceController(transport: networkTransport)
 
         var resolvedStoreDescription = "(store URL not yet resolved)"
@@ -345,6 +357,7 @@ struct YakamozApp: App {
             .environment(\.networkSession, networkSession)
             .environment(\.networkTimelineStore, networkTimelineStore)
             .environment(\.networkTimelineActions, networkTimelineActions)
+            .environment(\.networkInspection, networkInspection)
             .environment(\.networkWorkspaceController, networkWorkspaceController)
     }
 

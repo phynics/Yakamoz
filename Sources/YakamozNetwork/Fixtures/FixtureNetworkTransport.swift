@@ -4,7 +4,7 @@ import Foundation
 /// A network in memory, for snapshots of the user interface. It answers from fixed data
 /// and never opens a connection.
 @MainActor
-public final class FixtureNetworkTransport: GnosticClientTransport, NetworkTurnTransport, NetworkHistoryTransport, NetworkTimelineActions {
+public final class FixtureNetworkTransport: GnosticClientTransport, NetworkTurnTransport, NetworkHistoryTransport, NetworkTimelineActions, NetworkInspectionTransport {
     public let objects: [DiscoveredNetworkObject]
     public let page: NetworkHistoryPage
     /// The updates of the Turn that `page` shows as running.
@@ -48,6 +48,22 @@ public final class FixtureNetworkTransport: GnosticClientTransport, NetworkTurnT
     public func workspaceEffectiveStatus(workspaceID _: UUID) async throws -> GnosticWorkspaceEffective { .unavailable }
     public func attachWorkspace(workspaceID _: UUID, to _: UUID, approved _: Bool) async throws { throw refusal }
     public func detachWorkspace(workspaceID _: UUID, from _: UUID) async throws { throw refusal }
+
+    public func wireEvents() async throws -> AsyncStream<NetworkWireEvent> {
+        AsyncStream { continuation in
+            for index in 1 ... 3 {
+                continuation.yield(NetworkWireEvent(
+                    kind: "channel", sourceID: "node.fixture", channelID: "turn.updates", payload: #"{"sequence":\#(index)}"#
+                ))
+            }
+        }
+    }
+
+    public func timelineDiagnostics(_: UUID) async throws -> NetworkTimelineDiagnostics {
+        NetworkTimelineDiagnostics(
+            sessionState: "resumable", contextWasLost: false, sessionMessage: nil, journalState: "writable", journalMessage: nil
+        )
+    }
 
     private var refusal: NetworkCallError { NetworkCallError(reasonCode: "timelineBusy", isRetryable: true) }
 }

@@ -532,3 +532,46 @@ extension LiveGnosticClientTransport: NetworkTimelineActions {
         }
     }
 }
+
+// MARK: - Inspection
+
+extension LiveGnosticClientTransport: NetworkInspectionTransport {
+    public func wireEvents() async throws -> AsyncStream<NetworkWireEvent> {
+        guard let session else { throw NetworkCallError(reasonCode: "notConnected") }
+        let events = await session.rawEvents()
+        return AsyncStream { continuation in
+            let task = Task {
+                for await event in events { continuation.yield(Self.wireEvent(event)) }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    public func timelineDiagnostics(_ timelineID: UUID) async throws -> NetworkTimelineDiagnostics {
+        guard let session else { throw NetworkCallError(reasonCode: "notConnected") }
+        let value: TimelineDiagnostics
+        do {
+            value = try await session.diagnosticsClient(timeout: .seconds(10)).timeline(timelineID)
+        } catch let GnosticDiagnosticsClientError.callFailed(reasonCode, _, retryable, message) {
+            throw NetworkCallError(reasonCode: reasonCode, isRetryable: retryable, detail: message ?? "")
+        } catch {
+            throw Self.callError(error)
+        }
+        return NetworkTimelineDiagnostics(
+            sessionState: value.sessionRecovery?.state?.rawValue,
+            contextWasLost: value.sessionRecovery?.contextWasLost ?? false,
+            sessionMessage: value.sessionRecovery?.message,
+            journalState: value.journal?.state.rawValue,
+            journalMessage: value.journal?.message
+        )
+    }
+
+    nonisolated static func wireEvent(_ event: GnosticRawWireEvent) -> NetworkWireEvent {
+        NetworkWireEvent(
+            kind: event.kind.rawValue, sourceID: event.sourceId, correlationID: event.correlationId,
+            objectType: event.objectType, objectID: event.targetObjectId, channelID: event.channelId,
+            payload: event.payload
+        )
+    }
+}

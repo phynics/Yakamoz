@@ -27,6 +27,9 @@ struct SnapshotScene {
             let runtimes = objects.compactMap { if case let .runtime(runtime) = $0 { runtime } else { nil } }
             return AnyView(NewTimelineSheet(form: form, runtimes: runtimes, onCreate: { _ in }))
         },
+        SnapshotScene(name: "inspector", size: CGSize(width: 360, height: 640)) {
+            AnyView(NetworkInspectorView(timelineID: timelineKey.objectID, isOnline: true, transport: running))
+        },
     ]
 
     // MARK: - Fixtures
