@@ -92,6 +92,8 @@ A Node can omit details of the action. A sent answer is provisional until the No
 reports its decision. Decisions remain visible during this session.
 
 **Sidebar.** Yakamoz combines Node lists with live advertisements to show older Timelines too.
+Choose **View → Group by Node** to organize Timelines by their host. Press ⌘F to filter
+this window by title, Runtime name or Node ID. Timelines waiting for approval stay visible.
 If a list fails, refresh with ⌘R. Each row shows the Runtime and current activity. The plus button creates a Timeline on a Runtime
 that you choose, in a scratch folder or in a project folder that the Node's operator allows. When
 the Node's answer is lost, the Timeline may exist all the same, and the sheet says so. The context
@@ -127,6 +129,7 @@ front window. Closing a Timeline removes it from every window that shares it.
 | ⌘N | New Timeline |
 | ⇧⌘N | New Window |
 | ⌘1 | Attention |
+| ⌘F | Filter Timelines |
 | ⌘I | Toggle the inspector |
 | ⌘L | Focus the composer |
 | ⌘. | Stop the running Turn |

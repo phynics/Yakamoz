@@ -35,6 +35,7 @@ enum YakamozMain {
 }
 
 struct YakamozApp: App {
+    @AppStorage private var groupedByNode: Bool
     private let settings: NetworkSettings
     private let secrets: any SecretStoring
     /// The only object that touches a Gnostic module.
@@ -51,6 +52,7 @@ struct YakamozApp: App {
         // preferences outside the home folder that `CFFIXED_USER_HOME` names.
         let profile = ProcessInfo.processInfo.environment["YAKAMOZ_PROFILE"].map { "me.atkn.Yakamoz.\($0)" }
         let defaults = profile.flatMap { UserDefaults(suiteName: $0) } ?? .standard
+        _groupedByNode = AppStorage(wrappedValue: false, "sidebar.groupByNode", store: defaults)
         settings = NetworkSettings(defaults: defaults)
         secrets = UserDefaultsSecretStore(
             suiteName: profile.map { $0 + ".secrets" } ?? UserDefaultsSecretStore.defaultSuiteName
@@ -78,13 +80,14 @@ struct YakamozApp: App {
 
     var body: some Scene {
         WindowGroup(id: "main", for: TimelineWindow.self) { request in
-            NetworkRootView(session: session, timelines: timelines, actions: transport, initialTimeline: request.wrappedValue?.key)
+            NetworkRootView(session: session, timelines: timelines, actions: transport,
+                            groupedByNode: groupedByNode, initialTimeline: request.wrappedValue?.key)
                 .frame(minWidth: 900, minHeight: 620)
                 .environment(\.approvalNotifications, notifications)
                 .environment(\.networkInspection, transport)
                 .environment(\.networkWorkspaceController, workspaceController)
         }
-        .commands { YakamozCommands(session: session, timelines: timelines) }
+        .commands { YakamozCommands(session: session, timelines: timelines, groupedByNode: $groupedByNode) }
         .defaultSize(width: 1200, height: 820)
 
         Settings {

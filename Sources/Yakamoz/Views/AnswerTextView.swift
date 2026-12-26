@@ -29,9 +29,46 @@ private struct AnswerMarkdownView: View {
     var body: some View {
         Markdown(AnswerMarkdown.linkingImages(in: text) { MarkdownContent($0).renderHTML() })
             .textSelection(.enabled)
+            .markdownBlockStyle(\.codeBlock) { block in
+                let language = block.language ?? ""
+                TranscriptOutput(title: language.isEmpty ? "Code" : language, content: block.content)
+                    .markdownMargin(top: .zero, bottom: .em(1))
+            }
             // The default providers fetch each URL. These see only an image that stays one.
             .markdownImageProvider(LinkedImageProvider())
             .markdownInlineImageProvider(SymbolImageProvider())
+    }
+}
+
+/// Render literal text. Long lines scroll within the block and copy without wrapping.
+struct TranscriptOutput: View {
+    let title: String
+    let content: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
+                Spacer()
+                Button("Copy", systemImage: "doc.on.doc") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(content, forType: .string)
+                }
+                .labelStyle(.titleAndIcon)
+                .buttonStyle(.borderless)
+                .controlSize(.small)
+                .accessibilityLabel("Copy \(title)")
+            }
+            ScrollView(.horizontal) {
+                Text(verbatim: content)
+                    .font(.callout.monospaced())
+                    .textSelection(.enabled)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator.opacity(0.5)))
     }
 }
 

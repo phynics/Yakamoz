@@ -77,25 +77,32 @@ struct SnapshotScene {
             let transport = FixtureNetworkTransport(objects: objects, page: running.page, runningUpdates: updates)
             return await chat(transport)
         },
-        SnapshotScene(name: "chat-running") { await chat(running) },
-        SnapshotScene(name: "chat-answer-sent") {
-            let model = NetworkTimelineModel(timelineID: timelineKey.objectID, transport: running)
-            await model.loadNewest()
-            while model.turns.last?.pendingPermissions.isEmpty != false { try? await Task.sleep(for: .milliseconds(10)) }
-            if let turn = model.turns.last, let permission = turn.pendingPermissions.first {
-                await model.answer(permission, in: turn.id, approved: true)
-            }
-            return await chat(running, model: model)
+        SnapshotScene(name: "chat-running", size: CGSize(width: 720, height: 800)) { await chat(running) },
+        SnapshotScene(name: "chat-wide", size: CGSize(width: 1400, height: 860)) {
+            let view = await chat(detailed)
+            return AnyView(view.environment(\.expandTranscriptDetails, true))
+        },
+        SnapshotScene(name: "chat-narrow", size: CGSize(width: 360, height: 850)) {
+            await chat(detailed)
+        },
+        SnapshotScene(name: "chat-answer-sent", size: CGSize(width: 720, height: 800)) {
+            await chat(running, answerSent: true)
         },
         SnapshotScene(name: "chat-outcomes", size: CGSize(width: 720, height: 900)) { await chat(outcomes) },
         SnapshotScene(name: "chat-images", size: CGSize(width: 720, height: 420)) { await chat(images) },
         SnapshotScene(name: "chat-empty") { await chat(FixtureNetworkTransport(objects: objects, page: .init(entries: []))) },
         SnapshotScene(name: "sidebar", size: CGSize(width: 280, height: 420)) {
             let session = await Self.session(running)
-            return AnyView(List { NetworkSidebarSection(
-                session: session, timelines: NetworkTimelineStore(transport: running),
-                dialogs: NetworkTimelineDialogs()
-            ) }.listStyle(.sidebar))
+            return sidebar(session, transport: running)
+        },
+        SnapshotScene(name: "sidebar-two-nodes", size: CGSize(width: 280, height: 680)) {
+            await groupedSidebar(filter: "")
+        },
+        SnapshotScene(name: "sidebar-filter", size: CGSize(width: 280, height: 560)) {
+            await groupedSidebar(filter: "release")
+        },
+        SnapshotScene(name: "sidebar-no-match", size: CGSize(width: 220, height: 500)) {
+            await groupedSidebar(filter: "database")
         },
         SnapshotScene(name: "welcome", size: CGSize(width: 640, height: 420)) {
             AnyView(NetworkWelcomeView(session: NetworkClientSession(
@@ -188,9 +195,44 @@ struct SnapshotScene {
     }
 
     private static func sidebar(_ session: NetworkClientSession, transport: FixtureNetworkTransport) -> AnyView {
-        AnyView(List { NetworkSidebarSection(
-            session: session, timelines: NetworkTimelineStore(transport: transport), dialogs: NetworkTimelineDialogs()
-        ) }.listStyle(.sidebar))
+        AnyView(NetworkSidebar(
+            session: session, timelines: NetworkTimelineStore(transport: transport), dialogs: NetworkTimelineDialogs(),
+            groupedByNode: false, selection: .constant(nil), filterRequest: .constant(nil), focusComposer: {}
+        ))
+    }
+
+    private static func groupedSidebar(filter: String) async -> AnyView {
+        var catalog: [DiscoveredNetworkObject] = []
+        let nodes = [
+            ("41B0AA73", "Ada", ["Fix the build", "Review changes", "Update dependencies"]),
+            ("9F27C1E0", "Swift", ["Draft release notes", "Investigate slow tests", "Prepare release"])
+        ]
+        for (prefix, name, titles) in nodes {
+            let nodeID = UUID(uuidString: prefix + "-0000-4000-8000-000000000001")!
+            let origin = NetworkProvenance(providerID: name, nodeID: nodeID)
+            let runtime = NetworkObjectKey(objectID: UUID(), providerID: name)
+            catalog.append(.runtime(NetworkRuntime(
+                key: runtime, name: name, summary: "", capabilities: [], backendHealth: .healthy,
+                backendKind: nil, backendVersion: nil, provenance: origin, compatibility: compatible
+            )))
+            for title in titles {
+                let id = title == "Fix the build" ? timelineKey.objectID : UUID()
+                catalog.append(.timeline(NetworkTimelineRef(
+                    key: .init(objectID: id, providerID: name), title: title, isArchived: false, isPrivate: false,
+                    runtimeInstanceID: runtime.objectID, attachedWorkspaceIDs: [],
+                    provenance: .init(providerID: name), compatibility: compatible
+                )))
+            }
+        }
+        let transport = FixtureNetworkTransport(objects: catalog, page: running.page, runningUpdates: running.runningUpdates)
+        let session = await Self.session(transport)
+        let store = NetworkTimelineStore(transport: transport)
+        let model = store.model(for: timelineKey.objectID)
+        await loadFixture(transport, into: model)
+        return AnyView(NetworkSidebar(
+            session: session, timelines: store, dialogs: NetworkTimelineDialogs(),
+            groupedByNode: true, selection: .constant(nil), filterRequest: .constant(nil), filter: filter, focusComposer: {}
+        ))
     }
 
     private static func attention(narrow: Bool = false) async -> AnyView {
@@ -204,10 +246,7 @@ struct SnapshotScene {
         )
         let store = NetworkTimelineStore(transport: transport)
         let model = store.model(for: timelineKey.objectID)
-        await model.loadNewest()
-        for _ in 0..<100 where model.turns.last?.pendingPermissions.isEmpty != false {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
+        await loadFixture(transport, into: model)
         let session = await Self.session(transport)
         let page = store.attention(in: .init(catalog: session.catalog))
         precondition(page.approvals.count == 1)
@@ -256,6 +295,28 @@ struct SnapshotScene {
             .init(sequence: 3, text: .append("I found the package `foo`.")),
             .init(sequence: 4, tools: [.init(id: "t1", title: "Search packages", status: .completed, content: "foo 1.2")]),
             .init(sequence: 5, permissions: [.init(id: "1", toolCallID: "t2", title: "Run: brew install foo", status: .pending)]),
+        ]
+    )
+
+    private static let detailed = FixtureNetworkTransport(
+        objects: objects,
+        page: .init(entries: [
+            entry("build", .prompt("Find out why the build fails on this Mac. Check the installed packages and show me the command you would use to fix the linker error before you change anything."), running: true)
+        ]),
+        runningUpdates: [
+            .init(sequence: 1, plans: [.init(id: "build", entries: [
+                .init(content: "Read the linker output", priority: "high", status: "completed"),
+                .init(content: "Check installed packages", priority: "high", status: "in_progress"),
+                .init(content: "Rebuild the project", priority: "medium", status: "pending")
+            ])]),
+            .init(sequence: 2, thought: "The linker found the system libraries. I’ll check where Homebrew installed libyaml."),
+            .init(sequence: 3, tools: [.init(id: "list", title: "List installed packages", status: .completed,
+                                           content: "libarchive 3.8.1\nlibpng 1.6.50\nlibxml2 2.14.4")]),
+            .init(sequence: 4, text: .append("The linker needs **libyaml**. It’s missing from the installed packages.\n\n```sh\nbrew install libyaml\n```")),
+            .init(sequence: 5, tools: [.init(id: "check", title: "Check the project dependencies", status: .inProgress, content: nil)]),
+            .init(sequence: 6, permissions: [
+                .init(id: "install", toolCallID: "install", title: "Install libyaml with Homebrew and update the development environment for this Workspace", status: .pending)
+            ])
         ]
     )
 
@@ -332,12 +393,25 @@ struct SnapshotScene {
             .frame(width: 640, height: 480))
     }
 
-    private static func chat(_ transport: FixtureNetworkTransport, model: NetworkTimelineModel? = nil) async -> AnyView {
-        AnyView(NetworkChatView(
-            key: timelineKey,
-            session: await Self.session(transport),
-            model: model ?? NetworkTimelineModel(timelineID: timelineKey.objectID, transport: transport)
-        ))
+    /// Running fixtures end their replay with a permission update. History alone
+    /// can be ready before that replay, especially on a busy build host.
+    private static func loadFixture(_ transport: FixtureNetworkTransport, into model: NetworkTimelineModel) async {
+        await model.loadNewest()
+        guard let expected = transport.runningUpdates.last?.permissions.last else { return }
+        for _ in 0..<200 {
+            if model.turns.last?.permissions.contains(expected) == true { return }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        preconditionFailure("Incomplete snapshot replay")
+    }
+
+    private static func chat(_ transport: FixtureNetworkTransport, answerSent: Bool = false) async -> AnyView {
+        let model = NetworkTimelineModel(timelineID: timelineKey.objectID, transport: transport)
+        await loadFixture(transport, into: model)
+        if answerSent, let turn = model.turns.last, let permission = turn.pendingPermissions.first {
+            await model.answer(permission, in: turn.id, approved: true)
+        }
+        return AnyView(NetworkChatView(key: timelineKey, session: await Self.session(transport), model: model))
     }
 }
 #endif

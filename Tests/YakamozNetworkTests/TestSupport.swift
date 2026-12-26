@@ -83,6 +83,7 @@ enum TestEntities {
         key: NetworkObjectKey,
         title: String,
         runtimeInstanceID: UUID? = nil,
+        nodeID: UUID? = nil,
         compatible: Bool = true
     ) -> NetworkTimelineRef {
         NetworkTimelineRef(
@@ -92,7 +93,7 @@ enum TestEntities {
             isPrivate: false,
             runtimeInstanceID: runtimeInstanceID,
             attachedWorkspaceIDs: [],
-            provenance: NetworkProvenance(providerID: key.providerID),
+            provenance: NetworkProvenance(providerID: key.providerID, nodeID: nodeID),
             compatibility: compatibility(compatible: compatible)
         )
     }

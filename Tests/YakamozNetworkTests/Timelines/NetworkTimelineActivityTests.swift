@@ -38,7 +38,8 @@ struct NetworkTimelineActivityTests {
     @Test func `the Node and requests take precedence over a running or limited Timeline`() async throws {
         let item = content.timelines[0]
         func state(_ status: NetworkEntityStatus) -> NetworkTimelineActivity {
-            store.activity(for: .init(timeline: item.timeline, runtime: nil, subtitle: item.subtitle, status: status, isAmbiguous: false))
+            store.activity(for: .init(timeline: item.timeline, runtime: nil, nodeID: item.nodeID,
+                                      subtitle: item.subtitle, status: status, isAmbiguous: false))
         }
         let limited = NetworkEntityStatus.degraded("missing")
         #expect(state(limited) == .limited)

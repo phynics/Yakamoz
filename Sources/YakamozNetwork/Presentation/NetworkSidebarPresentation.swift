@@ -32,12 +32,50 @@ public struct NetworkTimelineItem: Identifiable, Equatable, Sendable {
     public let timeline: NetworkTimelineRef
     /// `nil` when nobody has seen the Runtime of this Timeline.
     public let runtime: NetworkRuntime?
+    /// A list result can omit the Node even while another Runtime identifies it.
+    public let nodeID: UUID?
     /// The Runtime name, and the Node when more than one Node is on the network.
     public let subtitle: String
     public let status: NetworkEntityStatus
     public let isAmbiguous: Bool
 
     public var id: NetworkObjectKey { timeline.key }
+
+    fileprivate var node: NetworkTimelineList.Group.ID {
+        nodeID.map { .node($0) } ?? .provider(id.providerID)
+    }
+
+    /// Match the full ID even when only its first eight characters are visible.
+    fileprivate func matches(_ query: String) -> Bool {
+        query.isEmpty || timeline.title.localizedStandardContains(query)
+            || runtime?.name.localizedStandardContains(query) == true
+            || node.identifier.localizedStandardContains(query)
+    }
+}
+
+/// A sidebar projection. Search never changes the catalog or the Attention page.
+public struct NetworkTimelineList: Sendable {
+    public struct Group: Identifiable, Sendable {
+        public enum ID: Hashable, Sendable {
+            case flat, node(UUID), provider(String)
+
+            fileprivate var identifier: String {
+                switch self {
+                case .flat: ""
+                case let .node(id): id.uuidString
+                case let .provider(id): id
+                }
+            }
+        }
+
+        public let id: ID
+        public let title: String?
+        public let timelines: [NetworkTimelineItem]
+    }
+
+    public let groups: [Group]
+    /// An unmatched approval stays visible but does not count as a search result.
+    public let noMatches: Bool
 }
 
 /// What the Network sections show: Timelines first, then Runtimes and Workspaces.
@@ -59,12 +97,18 @@ public struct NetworkSidebarContent: Equatable, Sendable {
         for object in offline.values { all.insert(object) }
 
         let offlineKeys = Set(offline.keys)
-        let nodeCount = Set(catalog.keys.map(\.providerID)).count
+        var knownNodes: [String: Set<UUID>] = [:]
+        for runtime in all.runtimes.values {
+            if let id = runtime.provenance.nodeID { knownNodes[runtime.key.providerID, default: []].insert(id) }
+        }
+        // Don't pick an arbitrary Runtime when a provider reports conflicting identities.
+        let nodes = knownNodes.compactMapValues { $0.count == 1 ? $0.first : nil }
+        let nodeCount = Set(catalog.keys.map { nodes[$0.providerID]?.uuidString ?? $0.providerID }).count
         let conflicts = catalog.ambiguousTimelineIDs
         timelines = all.sortedTimelines.map { timeline in
             let runtime = all.runtime(for: timeline)
             let name = runtime?.name ?? "No Runtime"
-            let node = timeline.provenance.nodeID ?? runtime?.provenance.nodeID
+            let node = timeline.provenance.nodeID ?? runtime?.provenance.nodeID ?? nodes[timeline.key.providerID]
             let shortID = (node?.uuidString ?? timeline.key.providerID).prefix(8)
             var status = NetworkEntityStatus.of(timeline, isOffline: offlineKeys.contains(timeline.key))
             let isAmbiguous = conflicts.contains(timeline.key.objectID)
@@ -77,6 +121,7 @@ public struct NetworkSidebarContent: Equatable, Sendable {
             return NetworkTimelineItem(
                 timeline: timeline,
                 runtime: runtime,
+                nodeID: node,
                 subtitle: nodeCount > 1 ? "\(name) · \(shortID)" : name,
                 status: status,
                 isAmbiguous: isAmbiguous
@@ -85,5 +130,39 @@ public struct NetworkSidebarContent: Equatable, Sendable {
         runtimes = all.sortedRuntimes
         workspaces = all.sortedWorkspaces
         self.offlineKeys = offlineKeys
+    }
+
+    public func timelineList(
+        groupedByNode: Bool = false, filter: String = "", waiting: Set<NetworkObjectKey> = []
+    ) -> NetworkTimelineList {
+        let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        var noMatches = !query.isEmpty
+        let visible = timelines.filter { item in
+            if item.matches(query) {
+                noMatches = false
+                return true
+            }
+            return waiting.contains(item.id)
+        }
+        guard groupedByNode else {
+            let flat = NetworkTimelineList.Group(id: .flat, title: nil, timelines: visible)
+            return NetworkTimelineList(groups: visible.isEmpty ? [] : [flat], noMatches: noMatches)
+        }
+
+        // Use every Runtime name on the Node, even if the filter hides some of its Timelines.
+        let byProvider = Dictionary(grouping: runtimes, by: \.key.providerID)
+        let byNode = Dictionary(grouping: runtimes, by: \.provenance.nodeID)
+        let grouped = Dictionary(grouping: visible, by: \.node)
+        let prefixes = Dictionary(grouping: grouped.keys) { $0.identifier.prefix(8) }
+        let groups = grouped.map { key, items in
+            let providers = Set(items.map(\.id.providerID))
+            var names = Set(providers.flatMap { byProvider[$0, default: []].map(\.name) })
+            if case let .node(id) = key { names.formUnion(byNode[id, default: []].map(\.name)) }
+            let prefix = key.identifier.prefix(8)
+            let label = prefixes[prefix]?.count == 1 ? String(prefix) : key.identifier
+            let title = names.isEmpty ? label : "\(label) · \(names.sorted().joined(separator: ", "))"
+            return NetworkTimelineList.Group(id: key, title: title, timelines: items)
+        }
+        return NetworkTimelineList(groups: groups.sorted { $0.id.identifier < $1.id.identifier }, noMatches: noMatches)
     }
 }
