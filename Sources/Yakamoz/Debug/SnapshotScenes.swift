@@ -17,6 +17,16 @@ struct SnapshotScene {
             for _ in 0..<100 where !session.hasIncompleteTimelineList { try? await Task.sleep(for: .milliseconds(10)) }
             return sidebar(session, transport: transport)
         },
+        SnapshotScene(name: "chat-permissions-decided") {
+            let statuses: [NetworkTurnPermission.Status] = [.selected, .denied, .unavailable, .connectionLost]
+            let updates = statuses.enumerated().map { i, status in
+                NetworkTurnUpdate(sequence: i + 1, permissions: [
+                    .init(id: String(i), toolCallID: "t\(i)", title: "Run: brew install foo", status: status)
+                ])
+            }
+            let transport = FixtureNetworkTransport(objects: objects, page: running.page, runningUpdates: updates)
+            return await chat(transport)
+        },
         SnapshotScene(name: "chat-running") { await chat(running) },
         SnapshotScene(name: "chat-answer-sent") {
             let model = NetworkTimelineModel(timelineID: timelineKey.objectID, transport: running)

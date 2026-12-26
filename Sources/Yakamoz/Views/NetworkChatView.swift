@@ -102,7 +102,7 @@ struct NetworkChatView: View {
     @ViewBuilder
     private var content: some View {
         if !model.turns.isEmpty {
-            NetworkTranscriptView(model: model)
+            NetworkTranscriptView(model: model, isOnline: availability.canReadHistory)
         } else if model.isLoadingHistory {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if !model.hasLoadedHistory {

@@ -177,6 +177,7 @@ struct TurnLiveTests {
         if let id = other.turns.last?.id { await other.cancel(id) }
         try await eventually("both Turns", limit: .seconds(25)) { !other.isBusy && !asking.isBusy }
         #expect(asking.turns.last?.phase == .ended(.completed))
+        #expect(asking.turns.last?.permissions.first?.status == .selected)
         #expect(session.catalog.timelines.values.filter { $0.key.objectID == oldest }.count == 1)
         await session.stop()
     }

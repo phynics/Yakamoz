@@ -20,7 +20,11 @@ public struct NetworkTranscriptTurn: Sendable, Equatable, Identifiable {
     public let segments: [NetworkTurnSegment]
     public let tools: [NetworkTurnTool]
     public let plans: [NetworkTurnPlan]
-    public let pendingPermissions: [NetworkTurnPermission]
+    /// Decisions replace the request in place. Only a running Turn can still ask.
+    public let permissions: [NetworkTurnPermission]
+    public var pendingPermissions: [NetworkTurnPermission] {
+        permissions.filter { $0.status == .pending }
+    }
     public let phase: Phase
     public let startedAt: Date
     /// The Node accepted a cancellation, and the Runtime did not stop yet.
@@ -48,6 +52,8 @@ public final class NetworkTimelineModel {
         var isStopping = false
         var isStopPending = false
         var state = NetworkTurnState()
+        /// An old request cannot be answered while checking a lost Turn again.
+        var waitingForReplay = false
         var end: NetworkTurnRunEnd?
 
         var stop: NetworkTurnStop { isStopPending ? .pending : isStopping ? .accepted : .notRequested }
@@ -85,9 +91,12 @@ public final class NetworkTimelineModel {
     private let lateStopLimit: Duration
     private var lastRead: Task<Void, Never>?
     private var isDetached = false
-    /// When the user answered a request, by client Turn ID and permission ID. The Node
-    /// updates the request later.
-    private var answered: [String: [String: ContinuousClock.Instant]] = [:]
+    /// The transport may still be finding the owner of this Timeline when a replay arrives.
+    private enum Answer {
+        case sending
+        case sent(ContinuousClock.Instant)
+    }
+    private var answered: [String: [String: Answer]] = [:]
 
     public init(
         timelineID: UUID,
@@ -138,7 +147,7 @@ public final class NetworkTimelineModel {
             return NetworkTranscriptTurn(
                 id: past.id, prompt: past.prompt,
                 segments: past.answer.isEmpty ? [] : [.text(past.answer)],
-                tools: [], plans: [], pendingPermissions: [],
+                tools: [], plans: [], permissions: [],
                 phase: past.outcome.map { .ended($0) } ?? (past.isRunning ? .running : .endNotLoaded),
                 startedAt: past.timestamp, isStopping: false
             )
@@ -170,13 +179,15 @@ public final class NetworkTimelineModel {
             case .detached, nil: .running
             }
         }
-        let isEnded = if case .ended = phase { true } else { false }
+        let running = phase == .running
+        let canAsk = running && !turn.waitingForReplay && !isDetached
         return NetworkTranscriptTurn(
             id: id, prompt: prompt, segments: segments, tools: state.tools,
-            plans: state.plans, pendingPermissions: isEnded ? [] : state.pendingPermissions, phase: phase,
+            plans: state.plans, permissions: state.permissions.filter { canAsk || $0.status != .pending },
+            phase: phase,
             // The page that showed a Turn of another client first can start inside that Turn.
             startedAt: turn.sentPrompt == nil ? past?.timestamp ?? turn.startedAt : turn.startedAt,
-            isStopping: turn.isStopping && !isEnded, isStopPending: turn.isStopPending && !isEnded
+            isStopping: turn.isStopping && running, isStopPending: turn.isStopPending && running
         )
     }
 
@@ -407,28 +418,45 @@ public final class NetworkTimelineModel {
         guard let turn = turns.first(where: { $0.id == turnID }),
               turn.pendingPermissions.contains(where: { $0.id == permission.id })
         else { return }
-        guard !isAnswerSent(permission, in: turnID) else { return }
-        answered[turnID, default: [:]][permission.id] = .now
+        guard answered[turnID]?[permission.id] == nil else { return }
+        answered[turnID, default: [:]][permission.id] = .sending
         actionError = nil
         do {
             try await transport.answerPermission(permission.id, approved: approved, in: address(turnID))
+            // A final update may already have removed this entry while the call ran.
+            if isSendingAnswer(permission, in: turnID) {
+                answered[turnID]?[permission.id] = .sent(.now)
+            }
         } catch {
+            guard isSendingAnswer(permission, in: turnID) else { return }
             answered[turnID]?[permission.id] = nil
-            actionError = error.localizedDescription
+            if turns.first(where: { $0.id == turnID })?.pendingPermissions.contains(permission) == true {
+                actionError = error.localizedDescription
+            }
         }
     }
 
-    /// Whether the user answered the request and no later replay showed it as still pending.
+    public func isSendingAnswer(_ permission: NetworkTurnPermission, in turnID: String) -> Bool {
+        if case .sending = answered[turnID]?[permission.id] { true } else { false }
+    }
+
+    /// Whether the transport sent the answer and no later replay showed the request still pending.
     public func isAnswerSent(_ permission: NetworkTurnPermission, in turnID: String) -> Bool {
-        answered[turnID]?[permission.id] != nil
+        if case .sent = answered[turnID]?[permission.id] { true } else { false }
     }
 
     /// A lost connection can lose an answer without an error. A request that is still pending
     /// in a replay from after the answer can be answered again: the Node ignores a second
     /// answer to a request that is no longer pending.
     private func offerPermissionsAgain(in turnID: String, answeredBefore replayStart: ContinuousClock.Instant) {
+        followed[turnID]?.waitingForReplay = false
         guard let sent = answered[turnID] else { return }
-        answered[turnID] = sent.filter { $0.value >= replayStart }
+        answered[turnID] = sent.filter { _, answer in
+            switch answer {
+            case .sending: true
+            case .sent(let time): time >= replayStart
+            }
+        }
     }
 
     /// Stops following every Turn, for good. The Turns keep running on their Node.
@@ -451,6 +479,7 @@ public final class NetworkTimelineModel {
             followedOrder.append(turnID)
         }
         let mayHaveStarted = if case .observationLost = followed[turnID]?.end { true } else { recorded.contains(turnID) }
+        if case .observationLost = followed[turnID]?.end { followed[turnID]?.waitingForReplay = true }
         followed[turnID]?.end = nil
         // An accepted stop had no effect that we know of, so ask again. The message stays unsent.
         if followed[turnID]?.isStopping == true { followed[turnID]?.isStopPending = true }
@@ -479,6 +508,9 @@ public final class NetworkTimelineModel {
     private func update(_ turnID: String, _ state: NetworkTurnState) async {
         let isQuiet = followed[turnID]?.state == state && !state.isFinished
         followed[turnID]?.state = state
+        if let sent = answered[turnID] {
+            answered[turnID] = sent.filter { id, _ in state.pendingPermissions.contains { $0.id == id } }
+        }
         guard isQuiet else { return }
         // Replay had nothing new. After a restart, the Node has no terminal update for the
         // Turn, and only history knows that it ended.

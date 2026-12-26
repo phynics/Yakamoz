@@ -28,6 +28,7 @@ final class ScriptedTurnTransport: NetworkTurnTransport, NetworkHistoryTransport
     var holdsReplay = false
     /// While `true`, a cancellation waits after it was counted in `calls`.
     var holdsCancel = false
+    var holdsAnswer = false
     var replayPageSize = 100
     var cancelResult: Result<Bool, NetworkCallError> = .success(true)
     var answerResult: Result<Void, NetworkCallError> = .success(())
@@ -86,7 +87,9 @@ final class ScriptedTurnTransport: NetworkTurnTransport, NetworkHistoryTransport
 
     func answerPermission(_ permissionID: String, approved: Bool, in address: NetworkTurnAddress) async throws {
         calls.append(.answer(permissionID, approved: approved))
-        try answerResult.get()
+        let result = answerResult
+        while holdsAnswer { try await Task.sleep(for: .milliseconds(5)) }
+        try result.get()
     }
 
     func history(timelineID: UUID, from anchor: NetworkHistoryAnchor) async throws -> NetworkHistoryPage {

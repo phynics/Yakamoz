@@ -4,6 +4,7 @@ import YakamozNetwork
 /// The Turns of one network Timeline, oldest first.
 struct NetworkTranscriptView: View {
     let model: NetworkTimelineModel
+    let isOnline: Bool
     /// Follows the first visible Turn, which then keeps its place when older ones appear above it.
     @State private var position = ScrollPosition(idType: String.self)
 
@@ -18,7 +19,7 @@ struct NetworkTranscriptView: View {
                 }
                 LazyVStack(alignment: .leading, spacing: 20) {
                     ForEach(model.turns) { turn in
-                        NetworkTurnView(turn: turn, model: model)
+                        NetworkTurnView(turn: turn, model: model, isOnline: isOnline)
                     }
                 }
                 .scrollTargetLayout()
@@ -38,6 +39,7 @@ struct NetworkTranscriptView: View {
 private struct NetworkTurnView: View {
     let turn: NetworkTranscriptTurn
     let model: NetworkTimelineModel
+    let isOnline: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -60,11 +62,15 @@ private struct NetworkTurnView: View {
                 segment(turn.segments[index])
             }
 
-            ForEach(turn.pendingPermissions) { permission in
-                NetworkPermissionView(permission: permission, isAnswerSent: model.isAnswerSent(permission, in: turn.id)) { approved in
-                    Task { await model.answer(permission, in: turn.id, approved: approved) }
+            ForEach(turn.permissions) { permission in
+                if let decision = permission.decision {
+                    Text(decision).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                } else if isOnline {
+                    NetworkPermissionView(permission: permission, isAnswerSent: model.isAnswerSent(permission, in: turn.id)) { approved in
+                        Task { await model.answer(permission, in: turn.id, approved: approved) }
+                    }
+                    .disabled(turn.isStopping || model.isSendingAnswer(permission, in: turn.id))
                 }
-                .disabled(turn.isStopping)
             }
 
             if let activity = turn.activity {
@@ -178,7 +184,13 @@ private struct NetworkPermissionView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Label(permission.title, systemImage: "hand.raised")
+            VStack(alignment: .leading, spacing: 4) {
+                Label(permission.title, systemImage: "hand.raised")
+                    .textSelection(.enabled)
+                Text("The Runtime may have omitted details of this action.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Spacer(minLength: 0)
             if isAnswerSent {
                 Text("Answer sent").foregroundStyle(.secondary)

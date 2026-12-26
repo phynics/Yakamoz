@@ -1,3 +1,17 @@
+public extension NetworkTurnPermission {
+    /// The Node reports the result but does not identify the client that answered.
+    var decision: String? {
+        switch status {
+        case .pending: nil
+        case .selected: "Approved: \(title)"
+        case .denied: "Denied: \(title)"
+        case .unavailable: "Ended without a decision: \(title)"
+        case .connectionLost: "Connection lost before a decision: \(title)"
+        case .unknown: "Unknown permission status: \(title)"
+        }
+    }
+}
+
 /// The notice under a Turn, and whether the user can act on it.
 public struct NetworkTurnNotice: Equatable, Sendable {
     public enum Action: Equatable, Sendable {

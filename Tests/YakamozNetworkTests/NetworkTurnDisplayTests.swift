@@ -5,7 +5,7 @@ import Testing
 struct NetworkTurnDisplayTests {
     private func notice(_ phase: NetworkTranscriptTurn.Phase) -> NetworkTurnNotice? {
         NetworkTranscriptTurn(
-            id: "1", prompt: "", segments: [], tools: [], plans: [], pendingPermissions: [], phase: phase,
+            id: "1", prompt: "", segments: [], tools: [], plans: [], permissions: [], phase: phase,
             startedAt: .now, isStopping: false
         ).notice
     }
@@ -25,7 +25,7 @@ struct NetworkTurnDisplayTests {
         func activity(_ phase: NetworkTranscriptTurn.Phase, isAsking: Bool = false, isStopping: Bool = false) -> String? {
             NetworkTranscriptTurn(
                 id: "1", prompt: "", segments: [], tools: [], plans: [],
-                pendingPermissions: isAsking ? [.init(id: "1", toolCallID: "t", title: "Run", status: .pending)] : [],
+                permissions: isAsking ? [.init(id: "1", toolCallID: "t", title: "Run", status: .pending)] : [],
                 phase: phase, startedAt: .now, isStopping: isStopping
             ).activity
         }
