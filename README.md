@@ -125,6 +125,10 @@ Pause holds the displayed rows while recording continues. Filter by Timeline, No
 whole network, select a row and use Copy JSON to copy its envelope and original payload.
 Events can be dropped, and a truncated payload can hide the Timeline ID.
 
+**Quick Open.** Press ⌘K for pending approvals, running Timelines and recent selections in this
+window. Type to find a Timeline, Runtime, Workspace, Attention or Network. Use ↑ and ↓ to
+choose, Return to open, Option-Return to open a Timeline beside the first pane, or Escape to cancel.
+
 **Limits.** One Turn runs at a time on a Timeline. The Node limits the length of a message. History
 holds messages and outcomes, but no tools, plans, or thoughts. No operation deletes a remote
 Timeline.
@@ -145,6 +149,7 @@ front window. Closing a Timeline removes it from every window that shares it.
 | ⌘0 | Network |
 | ⌘1 | Attention |
 | ⌘F | Filter the sidebar |
+| ⌘K | Quick Open |
 | ⌃⌘2 | Hide or reopen the second pane |
 | ⌘I | Toggle the inspector |
 | ⌥⌘1 / ⌥⌘2 | Show Status / Events |

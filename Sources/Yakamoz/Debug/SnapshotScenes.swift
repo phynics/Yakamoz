@@ -110,6 +110,15 @@ struct SnapshotScene {
                 transport: running
             )))
         },
+        SnapshotScene(name: "quick-open", size: CGSize(width: 510, height: 404)) {
+            let transport = FixtureNetworkTransport(objects: objects + [.workspace(sampleWorkspace)],
+                                                    page: running.page, runningUpdates: running.runningUpdates)
+            let session = await Self.session(transport)
+            let store = NetworkTimelineStore(transport: transport)
+            await loadFixture(transport, into: store.model(for: timelineKey.objectID))
+            return AnyView(QuickOpenView(session: session, timelines: store, recent: [], primary: nil,
+                                         choose: { _, _ in }, query: "a"))
+        },
         SnapshotScene(name: "window-two-timelines", size: CGSize(width: 1250, height: 830)) {
             await twoTimelines(sidebarWidth: 260)
         },

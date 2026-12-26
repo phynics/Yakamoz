@@ -16,6 +16,7 @@ struct WindowCommands: FocusedValueKey {
     typealias Value = Self
     let dialogs: NetworkTimelineDialogs
     let selectedTimeline: NetworkObjectKey?
+    let showQuickOpen: @MainActor () -> Void
     let toggleSecond: (@MainActor () -> Void)?
     let inspect: @MainActor (InspectorTab?) -> Void
     let showNetwork: @MainActor () -> Void
@@ -100,6 +101,9 @@ struct YakamozCommands: Commands {
                 .keyboardShortcut("2", modifiers: [.control, .command])
                 .disabled(window?.toggleSecond == nil)
             Toggle("Group by Node", isOn: $groupedByNode)
+            Button("Quick Open…") { window?.showQuickOpen() }
+                .keyboardShortcut("k")
+                .disabled(window == nil)
             Button("Filter Network") { window?.filterTimelines() }
                 .keyboardShortcut("f")
                 .disabled(window == nil || !session.state.isOnline)

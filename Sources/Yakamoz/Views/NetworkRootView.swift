@@ -14,6 +14,8 @@ struct NetworkRootView: View {
     @Environment(\.networkInspection) private var inspection
     @SceneStorage("networkInspector.isOpen") private var inspectorOpen = false
     @SceneStorage("networkInspector.tab") private var inspectorTab: InspectorTab = .status
+    @State private var quickOpen = false
+    @State private var recent: [UUID] = []
     @State private var log = NetworkWireLog()
     @State private var reports = NetworkNodeReports()
     @State private var windowID = UUID()
@@ -157,6 +159,12 @@ struct NetworkRootView: View {
                 dialogs: dialogs, session: session, actions: actions, onOpen: { select(.timeline($0)); focusRequest = UUID() }
             )
         }
+        .sheet(isPresented: $quickOpen) {
+            QuickOpenView(session: session, timelines: timelines, recent: recent, primary: panes.primaryTimeline) { item, beside in
+                if beside, case let .timeline(key) = item { openBeside(key) }
+                else { select(item) }
+            }
+        }
         .inspector(isPresented: $inspectorOpen) {
             if let inspection {
                 NetworkInspectorView(timeline: inspected, session: session, transport: inspection, log: log, tab: $inspectorTab)
@@ -168,6 +176,11 @@ struct NetworkRootView: View {
             else { log.clear() }
         }
         .onChange(of: selectedTimeline, initial: true) { _, key in
+            if let id = key?.objectID {
+                recent.removeAll { $0 == id }
+                recent.insert(id, at: 0)
+                recent = Array(recent.prefix(20))
+            }
             log.scope = key.map { .timeline($0.objectID) } ?? .everything
         }
         .onChange(of: session.catalog.keys.map(\.providerID).sorted()) {
@@ -177,7 +190,7 @@ struct NetworkRootView: View {
                                        secondID: panes.second?.objectID))
         .focusedSceneValue(\.windowCommands, WindowCommands(
             dialogs: dialogs, selectedTimeline: selectedTimeline,
-            toggleSecond: toggleSecond, inspect: inspect, showNetwork: { select(.network) },
+            showQuickOpen: { quickOpen = true }, toggleSecond: toggleSecond, inspect: inspect, showNetwork: { select(.network) },
             reports: reports, showAttention: { select(.attention) },
             filterTimelines: {
                 columns = .all
