@@ -7,25 +7,33 @@ struct NetworkSidebar: View {
     let session: NetworkClientSession
     let timelines: NetworkTimelineStore
     let dialogs: NetworkTimelineDialogs
+    var reports: NetworkNodeReports?
     let groupedByNode: Bool
     @Binding var selection: NetworkSidebarSelection?
     @Binding var filterRequest: UUID?
     @State var filter = ""
+    var openBeside: (NetworkObjectKey) -> Void = { _ in }
     let focusComposer: () -> Void
     @FocusState private var filtering: Bool
 
     private var listSelection: Binding<NetworkSidebarSelection?> {
-        Binding(get: { selection }, set: { value in
+        Binding(get: {
+            switch selection {
+            case .runtime, .workspace: filter.isEmpty ? .network : selection
+            default: selection
+            }
+        }, set: { value in
             // Hiding the selected row while typing must not close its transcript.
-            if value != nil || filter.isEmpty { selection = value }
+            if let value { selection = value }
+            else if filter.isEmpty && selection?.key == nil { selection = nil }
         })
     }
 
     var body: some View {
         VStack(spacing: 0) {
             List(selection: listSelection) {
-                NetworkSidebarSection(session: session, timelines: timelines, dialogs: dialogs,
-                                      groupedByNode: groupedByNode, filter: filter)
+                NetworkSidebarSection(session: session, timelines: timelines, dialogs: dialogs, reports: reports,
+                                      groupedByNode: groupedByNode, filter: filter, primary: selection?.key, openBeside: openBeside)
             }
             .listStyle(.sidebar)
             .onKeyPress(.return) {
@@ -43,9 +51,9 @@ struct NetworkSidebar: View {
     private var filterField: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-            TextField("Filter Timelines", text: $filter)
+            TextField("Filter Network", text: $filter)
                 .textFieldStyle(.plain)
-                .accessibilityLabel("Filter Timelines")
+                .accessibilityLabel("Filter Network")
                 .focused($filtering)
                 .onExitCommand {
                     if filter.isEmpty { filtering = false } else { filter = "" }
@@ -85,8 +93,11 @@ struct NetworkSidebarSection: View {
     let timelines: NetworkTimelineStore
     /// The list that contains this section shows them with ``NetworkTimelineDialogsView``.
     let dialogs: NetworkTimelineDialogs
+    var reports: NetworkNodeReports?
     var groupedByNode = false
     var filter = ""
+    var primary: NetworkObjectKey?
+    var openBeside: (NetworkObjectKey) -> Void = { _ in }
 
     private var content: NetworkSidebarContent {
         NetworkSidebarContent(catalog: session.catalog, openSessions: session.openSessions)
@@ -105,9 +116,12 @@ struct NetworkSidebarSection: View {
             .labelStyle(.titleAndIcon)
             Spacer()
             if session.state.isOnline {
-                Button("Refresh Network", systemImage: "arrow.clockwise") { Task { await session.forceRefresh() } }
+                Button("Refresh Network", systemImage: "arrow.clockwise") {
+                    reports?.revision += 1
+                    Task { await session.forceRefresh() }
+                }
                     .help("Refresh Network")
-                Button("New Timeline", systemImage: "plus") { dialogs.isCreating = true }
+                Button("New Timeline", systemImage: "plus") { dialogs.create() }
                     .help("New Timeline").disabled(session.usableRuntimes.isEmpty)
             }
         }
@@ -125,18 +139,30 @@ struct NetworkSidebarSection: View {
         sidebarLabel("Attention", systemImage: "hand.raised")
             .badge(approvals.count)
             .tag(NetworkSidebarSelection.attention)
+        let nodes = session.state.isOnline ? NetworkNode.groups(in: session.catalog) : []
+        HStack {
+            sidebarLabel("Network", systemImage: "network")
+            if reports?.hasWarnings(in: nodes) == true || nodes.contains(where: { $0.hasWarning }) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    .accessibilityLabel("Network requires attention")
+            }
+            Spacer()
+            if session.state.isOnline { Text(nodes.count, format: .number).foregroundStyle(.secondary) }
+        }
+        .tag(NetworkSidebarSelection.network)
 
         if session.state.isOnline {
+            let matches = content.networkMatches(filter)
             let list = content.timelineList(groupedByNode: groupedByNode, filter: filter,
                                             waiting: Set(approvals.map(\.item.id)))
             Section("Timelines") {
                 if session.hasIncompleteTimelineList {
                     statusRow("Some Timelines may be missing. Refresh to try again.", systemImage: "exclamationmark.triangle")
                 }
-                if list.noMatches {
-                    statusRow(approvals.isEmpty ? "No matching Timelines." : "No matches. Showing pending approvals.",
+                if list.noMatches && matches.isEmpty {
+                    statusRow(approvals.isEmpty ? "No matches." : "No matches. Showing pending approvals.",
                               systemImage: "magnifyingglass")
-                } else if content.timelines.isEmpty && !session.hasIncompleteTimelineList {
+                } else if filter.isEmpty && content.timelines.isEmpty && !session.hasIncompleteTimelineList {
                     statusRow("No Timelines on this network yet.", systemImage: "antenna.radiowaves.left.and.right.slash")
                 }
                 ForEach(list.groups) { group in
@@ -154,41 +180,17 @@ struct NetworkSidebarSection: View {
                     }
                 }
             }
-        }
-
-        if session.state.isOnline, !content.runtimes.isEmpty {
-            Section("Runtimes") {
-                ForEach(content.runtimes) { runtime in
-                    let status = NetworkEntityStatus.of(runtime, isOffline: content.isOffline(runtime.key))
-                    HStack(spacing: 6) {
-                        sidebarLabel(runtime.name, systemImage: "cpu")
-                        Spacer(minLength: 0)
-                        if status != .live { NetworkStatusDot(status: status) }
+            if !matches.isEmpty {
+                Section("On Network") {
+                    ForEach(matches) { result in
+                        Label {
+                            VStack(alignment: .leading) {
+                                Text(result.title).lineLimit(1)
+                                Text(result.detail).font(.caption).foregroundStyle(.secondary)
+                            }
+                        } icon: { Image(systemName: result.symbol) }
+                        .tag(result.id)
                     }
-                    .help([runtime.provenance.displayName, status.explanation].compactMap(\.self).joined(separator: "\n"))
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("\(runtime.name), \(status.label)")
-                    .contextMenu { closeButton(.runtime(runtime.key)) }
-                    .tag(NetworkSidebarSelection.runtime(runtime.key))
-                }
-            }
-        }
-
-        if session.state.isOnline, !content.workspaces.isEmpty {
-            Section("Workspaces") {
-                ForEach(content.workspaces) { workspace in
-                    NetworkWorkspaceRow(
-                        workspace: workspace,
-                        status: .of(workspace, isOffline: content.isOffline(workspace.key))
-                    )
-                    .contextMenu {
-                        Button("Copy URI") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(workspace.uri, forType: .string)
-                        }
-                        closeButton(.workspace(workspace.key))
-                    }
-                    .tag(NetworkSidebarSelection.workspace(workspace.key))
                 }
             }
         }
@@ -198,6 +200,8 @@ struct NetworkSidebarSection: View {
         NetworkTimelineRow(item: item, activity: timelines.activity(for: item), startedAt: timelines.runningSince(item),
                            groupedByNode: groupedByNode)
             .contextMenu {
+                Button("Open Beside") { openBeside(item.id) }.disabled(primary?.objectID == item.id.objectID)
+                Button("Copy Timeline ID") { copyNetworkValue(item.id.objectID.uuidString) }
                 Button("Open in New Window") { openWindow(value: TimelineWindow(key: item.id)) }
                 Button("Rename…") { dialogs.rename(item.timeline) }
                     .disabled(!session.canEditTimeline(item.id))
@@ -311,32 +315,5 @@ struct NetworkTimelineRow: View {
         default:
             EmptyView()
         }
-    }
-}
-
-/// A Network workspace row: short name, trust level, and a status dot.
-private struct NetworkWorkspaceRow: View {
-    let workspace: NetworkWorkspaceRef
-    let status: NetworkEntityStatus
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "externaldrive.connected.to.line.below")
-                .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(workspace.displayName)
-                Text(workspace.trustLevel.displayName)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-            if status != .live {
-                NetworkStatusDot(status: status)
-            }
-        }
-        .padding(.vertical, 2)
-        .help([workspace.uri, status.explanation].compactMap(\.self).joined(separator: "\n"))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(workspace.displayName), \(workspace.trustLevel.displayName), \(status.label)")
     }
 }

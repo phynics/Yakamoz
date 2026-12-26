@@ -58,6 +58,7 @@ struct NetworkWorkspaceMenu: View {
                     Menu(workspace.displayName) {
                         if let trustLevel = workspace.workspace?.trustLevel {
                             Text(trustLevel.displayName)
+                            if let item = workspace.workspace { tools(item) }
                         } else {
                             Text("Not on the network now")
                             Text("ID \(workspace.id.uuidString.lowercased())")
@@ -77,7 +78,10 @@ struct NetworkWorkspaceMenu: View {
         if !content.available.isEmpty {
             Section("Available") {
                 ForEach(content.available) { workspace in
-                    availableItem(workspace)
+                    Menu(workspace.displayName) {
+                        tools(workspace)
+                        availableItem(workspace)
+                    }
                 }
             }
         }
@@ -135,6 +139,13 @@ struct NetworkWorkspaceMenu: View {
             get: { controller.failure(on: timelineKey.objectID)?.message },
             set: { if $0 == nil { controller.dismissFailure(on: timelineKey.objectID) } }
         ))
+    }
+
+    @ViewBuilder
+    private func tools(_ workspace: NetworkWorkspaceRef) -> some View {
+        ForEach(workspace.toolNames, id: \.self) { name in Text(name) }
+        if let note = workspace.toolsNote { Text(note) }
+        Divider()
     }
 
     @ViewBuilder

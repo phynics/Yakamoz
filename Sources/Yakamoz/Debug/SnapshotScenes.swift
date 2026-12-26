@@ -110,6 +110,24 @@ struct SnapshotScene {
                 transport: running
             )))
         },
+        SnapshotScene(name: "window-restoring", size: CGSize(width: 640, height: 420)) {
+            AnyView(RestoringTimelinesView())
+        },
+        SnapshotScene(name: "quick-open", size: CGSize(width: 510, height: 404)) {
+            let transport = FixtureNetworkTransport(objects: objects + [.workspace(sampleWorkspace)],
+                                                    page: running.page, runningUpdates: running.runningUpdates)
+            let session = await Self.session(transport)
+            let store = NetworkTimelineStore(transport: transport)
+            await loadFixture(transport, into: store.model(for: timelineKey.objectID))
+            return AnyView(QuickOpenView(session: session, timelines: store, recent: [], primary: nil,
+                                         choose: { _, _ in }, query: "a"))
+        },
+        SnapshotScene(name: "window-two-timelines", size: CGSize(width: 1250, height: 830)) {
+            await twoTimelines(sidebarWidth: 260)
+        },
+        SnapshotScene(name: "window-two-timelines-narrow", size: CGSize(width: 721, height: 830)) {
+            await twoTimelines(sidebarWidth: 0)
+        },
         SnapshotScene(name: "window", size: CGSize(width: 960, height: 620)) {
             // cacheDisplay cannot composite the sidebar material of a hidden
             // NavigationSplitView. Draw the actual panes without that material.
@@ -146,11 +164,11 @@ struct SnapshotScene {
                 while !form.isCreating { await Task.yield() }
             }
         },
-        SnapshotScene(name: "workspace-tools-cut", size: CGSize(width: 640, height: 480)) {
-            await workspace(toolNames: ["Read file", "Search"])
+        SnapshotScene(name: "network-runtime-open", size: CGSize(width: 720, height: 850)) {
+            await network(details: .runtime(.init(objectID: runtimeID, providerID: provider)))
         },
-        SnapshotScene(name: "workspace-tools-unlisted", size: CGSize(width: 640, height: 480)) {
-            await workspace(toolNames: [])
+        SnapshotScene(name: "network-workspace-open", size: CGSize(width: 720, height: 850)) {
+            await network(details: .workspace(sampleWorkspace.key))
         },
         SnapshotScene(name: "new-timeline-loading-folders", size: CGSize(width: 420, height: 320)) {
             let transport = FixtureNetworkTransport(objects: objects, page: .init(entries: []))
@@ -162,9 +180,10 @@ struct SnapshotScene {
             transport.projectRoots = .failure(NetworkCallError(reasonCode: "callTimedOut", isRetryable: true))
             return await newTimeline(transport)
         },
-        SnapshotScene(name: "inspector", size: CGSize(width: 360, height: 640)) {
-            AnyView(NetworkInspectorView(timelineID: timelineKey.objectID, isOnline: true, transport: running))
-        },
+        SnapshotScene(name: "network-page", size: CGSize(width: 700, height: 768)) { await network() },
+        SnapshotScene(name: "network-page-node-silent", size: CGSize(width: 700, height: 768)) { await network(silent: true) },
+        SnapshotScene(name: "inspector-status", size: CGSize(width: 360, height: 640)) { await inspector(.status) },
+        SnapshotScene(name: "inspector-events", size: CGSize(width: 360, height: 640)) { await inspector(.events) },
     ]
 
     // MARK: - Fixtures
@@ -194,6 +213,71 @@ struct SnapshotScene {
         ))
     }
 
+    private static func twoTimelines(sidebarWidth: CGFloat) async -> AnyView {
+        let key = NetworkObjectKey(objectID: UUID(), providerID: provider)
+        let release = NetworkTimelineRef(
+            key: key, title: "Prepare release", isArchived: false, isPrivate: false, runtimeInstanceID: runtimeID,
+            attachedWorkspaceIDs: [], provenance: .init(providerID: provider), compatibility: compatible
+        )
+        let objects = Self.objects + [.timeline(release)]
+        let left = FixtureNetworkTransport(objects: objects, page: detailed.page, runningUpdates: detailed.runningUpdates)
+        let right = FixtureNetworkTransport(objects: objects, page: .init(entries: [
+            entry("notes", .prompt("What should we include in the release notes?")),
+            entry("notes", .answer("Start with **Network**. You can now see which Nodes are healthy and which Runtimes need attention.\n\n- Group Timelines by Node.\n- Find a Workspace with Quick Open.\n- Compare two Timelines side by side.")),
+            entry("notes", .outcome(.completed))
+        ]))
+        let session = await Self.session(left)
+        let store = NetworkTimelineStore(transport: left)
+        let first = store.model(for: timelineKey.objectID)
+        let second = NetworkTimelineModel(timelineID: key.objectID, transport: right)
+        await loadFixture(left, into: first)
+        await loadFixture(right, into: second)
+        second.draft = "Add a note about approvals."
+        return AnyView(HStack(spacing: 0) {
+            if sidebarWidth > 0 {
+                // A hidden sidebar's selection material draws solid black in cacheDisplay (#74).
+                // Leave the sample list unselected. Both panes still show their actual headers.
+                NetworkSidebar(session: session, timelines: store, dialogs: .init(), groupedByNode: false,
+                               selection: .constant(nil), filterRequest: .constant(nil), focusComposer: {})
+                    .frame(width: sidebarWidth)
+                Divider()
+            }
+            NetworkPane(isSplit: true, isActive: false, activate: {}) {
+                NetworkChatView(key: timelineKey, session: session, model: first, split: true)
+            }
+            Divider()
+            NetworkPane(isSplit: true, isActive: true, activate: {}) {
+                NetworkChatView(key: key, session: session, model: second, pane: .second, split: true)
+            }
+        }.environment(\.networkWorkspaceController, NetworkWorkspaceController(transport: left)))
+    }
+
+    private static func inspector(_ tab: InspectorTab) async -> AnyView {
+        let session = await Self.session(running)
+        let log = NetworkWireLog()
+        log.scope = .timeline(timelineKey.objectID)
+        for n in 1...6 {
+            log.append(.init(kind: "channel", sourceID: provider, channelID: "me.atkn.gnostic.turn.update",
+                             payload: "{\"privateData\":{\"timelineID\":\"\(timelineKey.objectID)\",\"sequence\":\(n)}}"))
+        }
+        log.isPaused = true
+        return AnyView(NetworkInspectorView(timeline: NetworkSidebarContent(catalog: session.catalog).timelines.first,
+                                             session: session, transport: running, log: log, tab: .constant(tab), selection: 5))
+    }
+
+    private static func network(silent: Bool = false, details: NetworkSidebarSelection? = nil) async -> AnyView {
+        let extra = NetworkRuntime(
+            key: .init(objectID: UUID(), providerID: "worker-02"), name: "Package builder",
+            backendHealth: .failed, backendKind: nil, backendVersion: nil,
+            provenance: .init(providerID: "worker-02", nodeID: UUID(uuidString: "98B210AF-0000-4000-8000-000000000002")), compatibility: compatible
+        )
+        let catalog = objects + [.workspace(sampleWorkspace)] + (details == nil ? [.runtime(extra)] : [])
+        let transport = FixtureNetworkTransport(objects: catalog, page: .init(entries: []))
+        if silent { transport.silentProviders = ["worker-02"] }
+        return AnyView(NetworkPage(session: await Self.session(transport), timelines: .init(transport: transport),
+                                   reports: NetworkNodeReports(), dialogs: .init(), target: details?.key, open: { _ in }).environment(\.networkInspection, transport))
+    }
+
     private static func sidebar(_ session: NetworkClientSession, transport: FixtureNetworkTransport) -> AnyView {
         AnyView(NetworkSidebar(
             session: session, timelines: NetworkTimelineStore(transport: transport), dialogs: NetworkTimelineDialogs(),
@@ -212,7 +296,7 @@ struct SnapshotScene {
             let origin = NetworkProvenance(providerID: name, nodeID: nodeID)
             let runtime = NetworkObjectKey(objectID: UUID(), providerID: name)
             catalog.append(.runtime(NetworkRuntime(
-                key: runtime, name: name, summary: "", capabilities: [], backendHealth: .healthy,
+                key: runtime, name: name, backendHealth: .healthy,
                 backendKind: nil, backendVersion: nil, provenance: origin, compatibility: compatible
             )))
             for title in titles {
@@ -262,9 +346,10 @@ struct SnapshotScene {
 
     private static let objects: [DiscoveredNetworkObject] = [
         .runtime(NetworkRuntime(
-            key: .init(objectID: runtimeID, providerID: provider), name: "Fixture Agent", summary: "",
-            capabilities: [], backendHealth: .healthy, backendKind: nil, backendVersion: nil,
-            provenance: .init(providerID: provider), compatibility: compatible
+            key: .init(objectID: runtimeID, providerID: provider), name: "Fixture Agent",
+            launchFingerprint: "01dc4f88", rawCapabilitiesJSON: "{\n  \"tools\" : true\n}",
+            backendHealth: .healthy, backendKind: "local-command", backendVersion: "0.5.0",
+            provenance: .init(providerID: provider, nodeID: UUID(uuidString: "46279C5D-0000-4000-8000-000000000001")), compatibility: compatible
         )),
         .timeline(NetworkTimelineRef(
             key: timelineKey, title: "Fix the build", isArchived: false, isPrivate: false,
@@ -379,19 +464,12 @@ struct SnapshotScene {
         return session
     }
 
-    /// A Workspace whose advertisement does not hold every tool.
-    private static func workspace(toolNames: [String]) async -> AnyView {
-        let workspace = NetworkWorkspaceRef(
-            key: .init(objectID: UUID(uuidString: "00000000-0000-4000-8000-0000000000C1")!, providerID: provider),
-            uri: "file:///Users/me/projects/app", trustLevel: .restricted, status: .active, effectiveStatus: .available,
-            toolNames: toolNames, toolsComplete: false,
-            provenance: .init(providerID: provider), compatibility: compatible
-        )
-        let session = await Self.session(FixtureNetworkTransport(objects: [.workspace(workspace)], page: .init(entries: [])))
-        return AnyView(NetworkWorkspaceDetailView(key: workspace.key, session: session, onOpenTimeline: { _ in })
-            // Its scroll view has no size of its own, and the window would shrink.
-            .frame(width: 640, height: 480))
-    }
+    private static let sampleWorkspace = NetworkWorkspaceRef(
+        key: .init(objectID: UUID(uuidString: "00000000-0000-4000-8000-0000000000C1")!, providerID: provider),
+        uri: "file:///Users/me/projects/app", trustLevel: .restricted, status: .active, effectiveStatus: .available,
+        toolNames: ["Read file", "Search"], toolsComplete: false,
+        provenance: .init(providerID: provider), compatibility: compatible
+    )
 
     /// Running fixtures end their replay with a permission update. History alone
     /// can be ready before that replay, especially on a busy build host.

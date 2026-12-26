@@ -2,7 +2,7 @@ import SwiftUI
 import YakamozNetwork
 
 /// Each request opens a fresh window, even for a Timeline already on screen.
-/// Only the request identity participates in macOS window restoration.
+/// The Scene saves the current destinations. Never restore a stale launch request.
 struct TimelineWindow: Hashable, Codable {
     var id = UUID()
     var key: NetworkObjectKey?
@@ -16,6 +16,11 @@ struct WindowCommands: FocusedValueKey {
     typealias Value = Self
     let dialogs: NetworkTimelineDialogs
     let selectedTimeline: NetworkObjectKey?
+    let showQuickOpen: @MainActor () -> Void
+    let toggleSecond: (@MainActor () -> Void)?
+    let inspect: @MainActor (InspectorTab?) -> Void
+    let showNetwork: @MainActor () -> Void
+    let reports: NetworkNodeReports
     let showAttention: @MainActor () -> Void
     let filterTimelines: @MainActor () -> Void
 }
@@ -23,13 +28,21 @@ struct WindowCommands: FocusedValueKey {
 struct TimelineCommands: FocusedValueKey {
     typealias Value = Self
     let key: NetworkObjectKey
-    let toggleInspector: @MainActor () -> Void
     let focusComposer: (@MainActor () -> Void)?
     let stop: (@MainActor () -> Void)?
     let workspaceMenu: NetworkWorkspaceMenu?
 }
 
+private struct BesideCommands: FocusedValueKey {
+    typealias Value = TimelineCommands
+}
+
 extension FocusedValues {
+    var besideCommands: TimelineCommands? {
+        get { self[BesideCommands.self] }
+        set { self[BesideCommands.self] = newValue }
+    }
+
     var windowCommands: WindowCommands? {
         get { self[WindowCommands.self] }
         set { self[WindowCommands.self] = newValue }
@@ -50,14 +63,17 @@ struct YakamozCommands: Commands {
     @FocusedValue(\.windowCommands) private var window
     @FocusedValue(\.timelineCommands) private var chat
 
+    @FocusedValue(\.besideCommands) private var beside
+
     private var active: TimelineCommands? {
+        if let beside, window?.selectedTimeline == beside.key { return beside }
         guard let chat, window?.selectedTimeline == chat.key else { return nil }
         return chat
     }
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Timeline…") { window?.dialogs.isCreating = true }
+            Button("New Timeline…") { window?.dialogs.create() }
                 .keyboardShortcut("n")
                 .disabled(window == nil || !session.canCreateTimeline)
             Button("New Window") { openWindow(value: TimelineWindow(key: nil)) }
@@ -65,15 +81,30 @@ struct YakamozCommands: Commands {
         }
 
         CommandGroup(after: .sidebar) {
+            Button("Network") { window?.showNetwork() }
+                .keyboardShortcut("0")
+                .disabled(window == nil)
             Button("Attention") { window?.showAttention() }
                 .keyboardShortcut("1")
                 .disabled(window == nil)
-            Button("Toggle Inspector") { active?.toggleInspector() }
+            Button("Toggle Inspector") { window?.inspect(nil) }
                 .keyboardShortcut("i")
-                .disabled(active == nil)
+                .disabled(window == nil)
+            Button("Show Status") { window?.inspect(.status) }
+                .keyboardShortcut("1", modifiers: [.command, .option])
+                .disabled(window?.selectedTimeline == nil)
+            Button("Show Events") { window?.inspect(.events) }
+                .keyboardShortcut("2", modifiers: [.command, .option])
+                .disabled(window == nil)
             Divider()
+            Button("Second Pane") { window?.toggleSecond?() }
+                .keyboardShortcut("2", modifiers: [.control, .command])
+                .disabled(window?.toggleSecond == nil)
             Toggle("Group by Node", isOn: $groupedByNode)
-            Button("Filter Timelines") { window?.filterTimelines() }
+            Button("Quick Open…") { window?.showQuickOpen() }
+                .keyboardShortcut("k")
+                .disabled(window == nil)
+            Button("Filter Network") { window?.filterTimelines() }
                 .keyboardShortcut("f")
                 .disabled(window == nil || !session.state.isOnline)
         }
@@ -107,7 +138,10 @@ struct YakamozCommands: Commands {
         }
 
         CommandMenu("Network") {
-            Button("Refresh") { Task { await session.forceRefresh() } }
+            Button("Refresh") {
+                window?.reports.revision += 1
+                Task { await session.forceRefresh() }
+            }
                 .keyboardShortcut("r")
                 .disabled(!session.state.isOnline)
             Button("Reconnect") { Task { await session.reconnect() } }

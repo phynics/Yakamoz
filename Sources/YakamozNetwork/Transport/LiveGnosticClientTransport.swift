@@ -314,11 +314,14 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
 
     private static func runtimeInstance(from entry: NetworkCatalogEntry) -> NetworkRuntime {
         let snapshot = entry.runtimeInstance
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let json = try? encoder.encode(snapshot?.rawCapabilities ?? [:])
         return NetworkRuntime(
             key: key(for: entry),
             name: snapshot?.name ?? entry.name,
-            summary: "",
-            capabilities: [],
+            launchFingerprint: snapshot?.launchFingerprint,
+            rawCapabilitiesJSON: json.map { String(decoding: $0, as: UTF8.self) } ?? "{}",
             backendHealth: NetworkBackendHealth(reported: snapshot?.health.rawValue),
             backendKind: snapshot?.runtimeKind,
             backendVersion: snapshot?.runtimeVersion,
@@ -694,6 +697,32 @@ extension LiveGnosticClientTransport: NetworkInspectionTransport {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    public func nodeDiagnostics(providerID: String) async throws -> NetworkNodeDiagnostics {
+        guard let session else { throw NetworkCallError(reasonCode: "notConnected") }
+        let value = try await discoveryReads.read(on: providerID) {
+            try await session.diagnosticsClient(timeout: .seconds(5)).node(providerID: providerID)
+        }
+        guard session === self.session else { throw Self.replacedError }
+        return Self.map(value)
+    }
+
+    static func map(_ value: NodeDiagnostics) -> NetworkNodeDiagnostics {
+        var problems: [UUID: String] = [:]
+        var names: [UUID: String] = [:]
+        for runtime in value.runtimeInstances {
+            names[runtime.id] = runtime.name
+            if runtime.quarantined { problems[runtime.id] = "Quarantined" }
+            else if runtime.health == .failed { problems[runtime.id] = "Failed" }
+        }
+        for workspace in value.workspaces {
+            names[workspace.id] = workspace.uri
+            if workspace.status != .available { problems[workspace.id] = "Limited" }
+        }
+        return NetworkNodeDiagnostics(nodeID: value.nodeID, running: value.turns.inFlight,
+                                      completed: value.turns.completed, cleanupFailures: value.observer.cleanupFailures,
+                                      problems: problems, names: names)
     }
 
     public func timelineDiagnostics(_ timelineID: UUID) async throws -> NetworkTimelineDiagnostics {

@@ -2,7 +2,7 @@ import Foundation
 
 /// The selected object of the Network sections.
 public enum NetworkSidebarSelection: Hashable, Sendable {
-    case attention
+    case attention, network
     case runtime(NetworkObjectKey)
     case timeline(NetworkObjectKey)
     case workspace(NetworkObjectKey)
@@ -10,7 +10,7 @@ public enum NetworkSidebarSelection: Hashable, Sendable {
     /// The provider-scoped identity behind the selection.
     public var key: NetworkObjectKey? {
         switch self {
-        case .attention: nil
+        case .attention, .network: nil
         case let .runtime(value), let .timeline(value), let .workspace(value):
             value
         }
@@ -46,7 +46,7 @@ public struct NetworkTimelineItem: Identifiable, Equatable, Sendable {
     }
 
     /// Match the full ID even when only its first eight characters are visible.
-    fileprivate func matches(_ query: String) -> Bool {
+    public func matches(_ query: String) -> Bool {
         query.isEmpty || timeline.title.localizedStandardContains(query)
             || runtime?.name.localizedStandardContains(query) == true
             || node.identifier.localizedStandardContains(query)
@@ -130,6 +130,31 @@ public struct NetworkSidebarContent: Equatable, Sendable {
         runtimes = all.sortedRuntimes
         workspaces = all.sortedWorkspaces
         self.offlineKeys = offlineKeys
+    }
+
+    public struct Match: Identifiable, Equatable, Sendable {
+        public let id: NetworkSidebarSelection
+        public let title: String
+        public let detail: String
+        public let symbol: String
+    }
+
+    public func networkMatches(_ filter: String) -> [Match] {
+        let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return [] }
+        var results: [Match] = []
+        for runtime in runtimes where !isOffline(runtime.key) {
+            if runtime.name.localizedStandardContains(query) || runtime.provenance.nodeID?.uuidString.localizedStandardContains(query) == true {
+                results.append(Match(id: .runtime(runtime.key), title: runtime.name, detail: "Runtime", symbol: "cpu"))
+            }
+        }
+        for workspace in workspaces where !isOffline(workspace.key) {
+            if workspace.uri.localizedStandardContains(query) || workspace.displayName.localizedStandardContains(query) {
+                results.append(Match(id: .workspace(workspace.key), title: workspace.displayName,
+                                     detail: "Workspace", symbol: "externaldrive"))
+            }
+        }
+        return results
     }
 
     public func timelineList(

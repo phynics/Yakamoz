@@ -13,6 +13,20 @@ import Testing
 struct LiveGnosticClientTransportMappingTests {
     private let providerID = "provider.one"
 
+    @Test func nodeDiagnosticsIncludeFailuresAndCounts() {
+        let id = UUID()
+        let result = LiveGnosticClientTransport.map(NodeDiagnostics(
+            nodeID: UUID(), runtimeInstances: [.init(id: id, name: "Ada", health: .healthy, quarantined: true)],
+            timelines: [], workspaces: [],
+            turns: .init(inFlight: 4, completed: 12, observationPending: 0, observationClosed: false),
+            observer: .init(liveObservations: 0, cleanupFailures: 2, retainedInFlight: 0, retainedCompleted: 0, retainedTombstones: 0)
+        ))
+        #expect(result.running == 4)
+        #expect(result.completed == 12)
+        #expect(result.cleanupFailures == 2)
+        #expect(result.problems[id] == "Quarantined")
+    }
+
     private func entry(
         objectType: String,
         objectID: UUID = UUID(),
@@ -240,7 +254,7 @@ struct LiveGnosticClientTransportMappingTests {
                     runtimeKind: "local-command",
                     runtimeVersion: "0.5.0",
                     launchFingerprint: "01dc4f88",
-                    health: .healthy
+                    health: .healthy, rawCapabilities: ["tools": .dictionary(["list": .boolean(true)])]
                 )
             )
         )
@@ -251,9 +265,9 @@ struct LiveGnosticClientTransportMappingTests {
         }
         #expect(runtime.key == NetworkObjectKey(objectID: objectID, providerID: providerID))
         #expect(runtime.name == "gnostic-pk-runtime")
-        #expect(runtime.summary.isEmpty)
-        // ACP capabilities are a nested object, not the retired Gnostic capability list.
-        #expect(runtime.capabilities.isEmpty)
+        #expect(runtime.launchFingerprint == "01dc4f88")
+        #expect(runtime.rawCapabilitiesJSON.contains("tools"))
+        #expect(runtime.rawCapabilitiesJSON.contains("true"))
         #expect(runtime.backendHealth == .healthy)
         #expect(runtime.backendKind == "local-command")
         #expect(runtime.backendVersion == "0.5.0")

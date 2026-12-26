@@ -69,8 +69,6 @@ enum TestEntities {
         NetworkRuntime(
             key: key,
             name: name,
-            summary: "\(name) summary",
-            capabilities: ["me.atkn.gnostic.capability.turn.text"],
             backendHealth: health,
             backendKind: "positronic",
             backendVersion: "6.0.0",

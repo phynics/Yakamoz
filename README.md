@@ -93,7 +93,8 @@ reports its decision. Decisions remain visible during this session.
 
 **Sidebar.** Yakamoz combines Node lists with live advertisements to show older Timelines too.
 Choose **View → Group by Node** to organize Timelines by their host. Press ⌘F to filter
-this window by title, Runtime name or Node ID. Timelines waiting for approval stay visible.
+this window by title, Runtime name, Node ID or Workspace path. Timelines waiting for approval stay visible.
+Runtime and Workspace matches open their details on the Network page.
 If a list fails, refresh with ⌘R. Each row shows the Runtime and current activity. The plus button creates a Timeline on a Runtime
 that you choose, in a scratch folder or in a project folder that the Node's operator allows. When
 the Node's answer is lost, the Timeline may exist all the same, and the sheet says so. The context
@@ -113,14 +114,35 @@ remote Runtime could otherwise make this Mac send data to any server.
 **Workspaces.** The Workspaces menu of a Timeline attaches a Network workspace, or detaches it. The
 Runtime can then use its tools during Turns on this Timeline.
 
-**Inspector.** ⌘I shows what the Node says about the Timeline, and the raw network events.
-The network can drop events, so the list can have gaps.
+**Network.** Open Network with ⌘0 to see connection details, Turn counts and problems on
+each Node. Expand a Runtime to inspect its capabilities or create a Timeline on it. Expand
+a Workspace to see its access, tools and attached Timelines. Refresh reads the Nodes again.
+A Node that does not respond leaves the other cards usable.
+
+**Inspector.** ⌘I toggles the Inspector. Status shows the active Timeline’s Session, journal,
+Runtime, Node and Workspaces. Events keeps the last 500 events in memory for this window.
+Pause holds the displayed rows while recording continues. Filter by Timeline, Node or the
+whole network, select a row and use Copy JSON to copy its envelope and original payload.
+Events can be dropped, and a truncated payload can hide the Timeline ID.
+
+**Quick Open.** Press ⌘K for pending approvals, running Timelines and recent selections in this
+window. Type to find a Timeline, Runtime, Workspace, Attention or Network. Use ↑ and ↓ to
+choose, Return to open, Option-Return to open a Timeline beside the first pane, or Escape to cancel.
 
 **Limits.** One Turn runs at a time on a Timeline. The Node limits the length of a message. History
 holds messages and outcomes, but no tools, plans, or thoughts. No operation deletes a remote
 Timeline.
 
-Use **Open in New Window** on a Timeline to keep it visible while you work on another.
+Use **Open Beside** on a Timeline to compare it with the first pane. The sidebar changes
+the first pane. The line above a pane identifies the target of commands and the Inspector.
+The second pane can stay open while you visit Network or Attention. If space is tight,
+the Inspector closes to leave room for both panes. **Open in New Window** gives a Timeline
+its own window. The two views share drafts and Turn state.
+
+When macOS restores a window, Yakamoz looks for its saved object IDs until the first
+discovery and Timeline lists finish. Choosing another destination ends the wait. Only
+IDs and window state are saved. Discussions, drafts, event payloads and searches stay in memory.
+
 **Window → Merge All Windows** combines them into macOS tabs. Timeline commands act on the
 front window. Closing a Timeline removes it from every window that shares it.
 
@@ -128,9 +150,13 @@ front window. Closing a Timeline removes it from every window that shares it.
 | --- | --- |
 | ⌘N | New Timeline |
 | ⇧⌘N | New Window |
+| ⌘0 | Network |
 | ⌘1 | Attention |
-| ⌘F | Filter Timelines |
+| ⌘F | Filter the sidebar |
+| ⌘K | Quick Open |
+| ⌃⌘2 | Hide or reopen the second pane |
 | ⌘I | Toggle the inspector |
+| ⌥⌘1 / ⌥⌘2 | Show Status / Events |
 | ⌘L | Focus the composer |
 | ⌘. | Stop the running Turn |
 | ⇧⌘R | Rename the Timeline |
