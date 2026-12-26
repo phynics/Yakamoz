@@ -59,7 +59,7 @@ struct YakamozCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Timeline…") { window?.dialogs.isCreating = true }
+            Button("New Timeline…") { window?.dialogs.create() }
                 .keyboardShortcut("n")
                 .disabled(window == nil || !session.canCreateTimeline)
             Button("New Window") { openWindow(value: TimelineWindow(key: nil)) }
@@ -78,7 +78,7 @@ struct YakamozCommands: Commands {
                 .disabled(active == nil)
             Divider()
             Toggle("Group by Node", isOn: $groupedByNode)
-            Button("Filter Timelines") { window?.filterTimelines() }
+            Button("Filter Network") { window?.filterTimelines() }
                 .keyboardShortcut("f")
                 .disabled(window == nil || !session.state.isOnline)
         }

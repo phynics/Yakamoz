@@ -5,10 +5,35 @@ struct NetworkPage: View {
     let session: NetworkClientSession
     let timelines: NetworkTimelineStore
     let reports: NetworkNodeReports
+    let dialogs: NetworkTimelineDialogs
+    var target: NetworkObjectKey?
     let open: (NetworkObjectKey) -> Void
+    @State private var expanded: Set<NetworkObjectKey> = []
+
+    private func disclosure(_ key: NetworkObjectKey) -> Binding<Bool> {
+        Binding(get: { expanded.contains(key) }, set: { value in
+            if value { expanded.insert(key) } else { expanded.remove(key) }
+        })
+    }
     @Environment(\.networkInspection) private var transport
 
     var body: some View {
+        ScrollViewReader { proxy in
+            page
+                .onChange(of: target, initial: true) { _, key in
+                    guard let key else { return }
+                    expanded.insert(key)
+                    Task { @MainActor in
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                        proxy.scrollTo(key, anchor: .top)
+                    }
+                }
+        }
+        .navigationTitle("Network")
+    }
+
+    private var page: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 connection
@@ -30,7 +55,6 @@ struct NetworkPage: View {
             .padding(20)
             .frame(maxWidth: .infinity)
         }
-        .navigationTitle("Network")
     }
 
     private struct ReadID: Equatable {
@@ -94,7 +118,10 @@ struct NetworkPage: View {
                     Divider()
                     Text("Runtimes").font(.headline)
                     ForEach(node.runtimes) { runtime in
-                        Text(runtime.name)
+                        NetworkRuntimeRow(
+                            runtime: runtime, timelines: node.timelines.filter { session.catalog.runtime(for: $0)?.key == runtime.key },
+                            isUsable: canCreate(on: runtime, node: node), dialogs: dialogs, open: open, expanded: disclosure(runtime.key)
+                        ).id(runtime.key)
                         if let reason = NetworkEntityStatus.of(runtime, isOffline: false).explanation { warning(reason) }
                     }
                 }
@@ -102,7 +129,9 @@ struct NetworkPage: View {
                     Divider()
                     Text("Workspaces").font(.headline)
                     ForEach(node.workspaces) { workspace in
-                        Text(workspace.displayName)
+                        NetworkWorkspaceDetails(workspace: workspace, timelines: session.catalog.timelines(attachedTo: workspace),
+                                                open: open, expanded: disclosure(workspace.key))
+                            .id(workspace.key)
                         if let reason = NetworkEntityStatus.of(workspace, isOffline: false).explanation { warning(reason) }
                     }
                 }
@@ -118,6 +147,13 @@ struct NetworkPage: View {
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private func canCreate(on runtime: NetworkRuntime, node: NetworkNode) -> Bool {
+        guard session.state.isOnline, runtime.backendHealth != .failed, runtime.compatibility.isCompatible,
+              session.usableRuntimes.count(where: { $0.key.objectID == runtime.key.objectID }) == 1 else { return false }
+        if case let .loaded(report) = reports.states[node.id] { return report.problems[runtime.key.objectID] == nil }
+        return true
     }
 
     private func warning(_ message: String) -> some View {

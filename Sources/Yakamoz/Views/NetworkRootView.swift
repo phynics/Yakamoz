@@ -50,11 +50,11 @@ struct NetworkRootView: View {
             Group {
                 if let selection {
                     NetworkDetailView(
-                        network: selection, session: session, timelines: timelines, reports: reports, selection: $selection,
+                        network: selection, session: session, timelines: timelines, reports: reports, dialogs: dialogs, selection: $selection,
                         scroll: $scroll, focusRequest: $focusRequest, previous: previous, attention: page
                     )
                 } else {
-                    NetworkWelcomeView(session: session) { dialogs.isCreating = true }
+                    NetworkWelcomeView(session: session) { dialogs.create() }
                 }
             }
             .toolbar {
@@ -109,6 +109,7 @@ struct NetworkDetailView: View {
     let session: NetworkClientSession
     let timelines: NetworkTimelineStore
     let reports: NetworkNodeReports
+    let dialogs: NetworkTimelineDialogs
     @Binding var selection: NetworkSidebarSelection?
 
     @Binding var scroll: ScrollPosition
@@ -127,8 +128,9 @@ struct NetworkDetailView: View {
     var body: some View {
         let openTimeline: (NetworkObjectKey) -> Void = { selection = .timeline($0) }
         switch network {
-        case .network:
-            NetworkPage(session: session, timelines: timelines, reports: reports, open: openTimeline)
+        case .network, .runtime, .workspace:
+            NetworkPage(session: session, timelines: timelines, reports: reports, dialogs: dialogs,
+                        target: network.key, open: openTimeline)
         case .attention:
             NetworkAttentionView(page: attention, coverage: coverage, back: previous.map { key in
                 { openTimeline(session.currentKey(for: key)) }
@@ -152,12 +154,6 @@ struct NetworkDetailView: View {
                 }
             }
             .onChange(of: session.currentKey(for: key)) { openTimeline($1) }
-        case let .runtime(key):
-            NetworkRuntimeDetailView(key: key, session: session, onOpenTimeline: openTimeline)
-                .onChange(of: session.currentKey(for: key)) { selection = .runtime($1) }
-        case let .workspace(key):
-            NetworkWorkspaceDetailView(key: key, session: session, onOpenTimeline: openTimeline)
-                .onChange(of: session.currentKey(for: key)) { selection = .workspace($1) }
         }
     }
 }

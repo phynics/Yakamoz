@@ -254,7 +254,7 @@ struct LiveGnosticClientTransportMappingTests {
                     runtimeKind: "local-command",
                     runtimeVersion: "0.5.0",
                     launchFingerprint: "01dc4f88",
-                    health: .healthy
+                    health: .healthy, rawCapabilities: ["tools": .dictionary(["list": .boolean(true)])]
                 )
             )
         )
@@ -265,9 +265,9 @@ struct LiveGnosticClientTransportMappingTests {
         }
         #expect(runtime.key == NetworkObjectKey(objectID: objectID, providerID: providerID))
         #expect(runtime.name == "gnostic-pk-runtime")
-        #expect(runtime.summary.isEmpty)
-        // ACP capabilities are a nested object, not the retired Gnostic capability list.
-        #expect(runtime.capabilities.isEmpty)
+        #expect(runtime.launchFingerprint == "01dc4f88")
+        #expect(runtime.rawCapabilitiesJSON.contains("tools"))
+        #expect(runtime.rawCapabilitiesJSON.contains("true"))
         #expect(runtime.backendHealth == .healthy)
         #expect(runtime.backendKind == "local-command")
         #expect(runtime.backendVersion == "0.5.0")

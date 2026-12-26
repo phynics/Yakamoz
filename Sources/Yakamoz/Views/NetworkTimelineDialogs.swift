@@ -6,6 +6,12 @@ import YakamozNetwork
 @Observable
 final class NetworkTimelineDialogs {
     var isCreating = false
+    private(set) var initialRuntimeID: UUID?
+
+    func create(on id: UUID? = nil) {
+        initialRuntimeID = id
+        isCreating = true
+    }
     /// A created Timeline that its Node has not advertised yet.
     var createdID: UUID?
     var renamed: NetworkTimelineRef?
@@ -35,6 +41,7 @@ struct NetworkTimelineDialogsView: View {
             .sheet(isPresented: $dialogs.isCreating) {
                 NewTimelineSheet(
                     form: NewTimelineForm(actions: actions), runtimes: session.usableRuntimes,
+                    initialRuntimeID: dialogs.initialRuntimeID,
                     onCreate: { dialogs.createdID = $0 }
                 )
             }

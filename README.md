@@ -93,7 +93,8 @@ reports its decision. Decisions remain visible during this session.
 
 **Sidebar.** Yakamoz combines Node lists with live advertisements to show older Timelines too.
 Choose **View → Group by Node** to organize Timelines by their host. Press ⌘F to filter
-this window by title, Runtime name or Node ID. Timelines waiting for approval stay visible.
+this window by title, Runtime name, Node ID or Workspace path. Timelines waiting for approval stay visible.
+Runtime and Workspace matches open their details on the Network page.
 If a list fails, refresh with ⌘R. Each row shows the Runtime and current activity. The plus button creates a Timeline on a Runtime
 that you choose, in a scratch folder or in a project folder that the Node's operator allows. When
 the Node's answer is lost, the Timeline may exist all the same, and the sheet says so. The context
@@ -113,6 +114,11 @@ remote Runtime could otherwise make this Mac send data to any server.
 **Workspaces.** The Workspaces menu of a Timeline attaches a Network workspace, or detaches it. The
 Runtime can then use its tools during Turns on this Timeline.
 
+**Network.** Open Network with ⌘0 to see connection details, Turn counts and problems on
+each Node. Expand a Runtime to inspect its capabilities or create a Timeline on it. Expand
+a Workspace to see its access, tools and attached Timelines. Refresh reads the Nodes again.
+A Node that does not respond leaves the other cards usable.
+
 **Inspector.** ⌘I shows what the Node says about the Timeline, and the raw network events.
 The network can drop events, so the list can have gaps.
 
@@ -130,7 +136,7 @@ front window. Closing a Timeline removes it from every window that shares it.
 | ⇧⌘N | New Window |
 | ⌘0 | Network |
 | ⌘1 | Attention |
-| ⌘F | Filter Timelines |
+| ⌘F | Filter the sidebar |
 | ⌘I | Toggle the inspector |
 | ⌘L | Focus the composer |
 | ⌘. | Stop the running Turn |

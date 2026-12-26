@@ -5,6 +5,7 @@ import YakamozNetwork
 struct NewTimelineSheet: View {
     @State var form: NewTimelineForm
     let runtimes: [NetworkRuntime]
+    var initialRuntimeID: UUID?
     let onCreate: (UUID) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -83,6 +84,13 @@ struct NewTimelineSheet: View {
                 .disabled(!form.canCreate)
             }
         }
-        .task { if form.runtimeID == nil, runtimes.count == 1 { await form.selectRuntime(runtimes[0].key.objectID) } }
+        .task {
+            guard form.runtimeID == nil else { return }
+            if let initialRuntimeID {
+                if runtimes.contains(where: { $0.key.objectID == initialRuntimeID }) { await form.selectRuntime(initialRuntimeID) }
+            } else if runtimes.count == 1 {
+                await form.selectRuntime(runtimes[0].key.objectID)
+            }
+        }
     }
 }

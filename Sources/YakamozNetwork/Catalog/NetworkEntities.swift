@@ -127,10 +127,9 @@ public struct NetworkRuntime: Identifiable, Hashable, Sendable {
     public let key: NetworkObjectKey
     /// The display name.
     public let name: String
-    /// The Runtime's public description.
-    public let summary: String
-    /// Stable namespaced capabilities the Runtime advertises.
-    public let capabilities: [String]
+    public let launchFingerprint: String?
+    /// ACP capabilities kept as a formatted, nested JSON value for inspection.
+    public let rawCapabilitiesJSON: String
     /// Current health of the bound backend.
     public let backendHealth: NetworkBackendHealth
     /// Diagnostic backend kind; not for selection.
@@ -147,8 +146,8 @@ public struct NetworkRuntime: Identifiable, Hashable, Sendable {
     public init(
         key: NetworkObjectKey,
         name: String,
-        summary: String,
-        capabilities: [String],
+        launchFingerprint: String? = nil,
+        rawCapabilitiesJSON: String = "{}",
         backendHealth: NetworkBackendHealth,
         backendKind: String?,
         backendVersion: String?,
@@ -157,8 +156,8 @@ public struct NetworkRuntime: Identifiable, Hashable, Sendable {
     ) {
         self.key = key
         self.name = name
-        self.summary = summary
-        self.capabilities = capabilities
+        self.launchFingerprint = launchFingerprint
+        self.rawCapabilitiesJSON = rawCapabilitiesJSON
         self.backendHealth = backendHealth
         self.backendKind = backendKind
         self.backendVersion = backendVersion

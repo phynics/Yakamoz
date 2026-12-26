@@ -141,6 +141,18 @@ struct NetworkSidebarPresentationTests {
         #expect(content.timelineList(filter: "approval", waiting: [pending.key]).groups.first?.timelines.count == 1)
     }
 
+    @Test func searchFindsOnlyLiveNetworkObjectsAndMatchesURI() {
+        let workspace = TestEntities.workspace(key: .init(objectID: UUID(), providerID: "p1"), uri: "file:///Volumes/Ada/Build")
+        var data = catalog(timeline("Compile"))
+        data.insert(.workspace(workspace))
+        let content = NetworkSidebarContent(catalog: data)
+        #expect(content.networkMatches("  ADA ").count == 2)
+        #expect(content.networkMatches("/ada/build").map(\.id) == [.workspace(workspace.key)])
+        #expect(content.networkMatches("").isEmpty)
+        let gone = NetworkSidebarContent(catalog: .init(), openSessions: [workspace.key: .workspace(workspace)])
+        #expect(gone.networkMatches("build").isEmpty)
+    }
+
     @Test func filterKeepsWaitingTimelineAmongSixty() {
         var data = NetworkCatalogState()
         let rows = (1...60).map { timeline("Task \($0)") }

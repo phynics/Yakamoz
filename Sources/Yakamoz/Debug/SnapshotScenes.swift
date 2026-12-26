@@ -146,11 +146,11 @@ struct SnapshotScene {
                 while !form.isCreating { await Task.yield() }
             }
         },
-        SnapshotScene(name: "workspace-tools-cut", size: CGSize(width: 640, height: 480)) {
-            await workspace(toolNames: ["Read file", "Search"])
+        SnapshotScene(name: "network-runtime-open", size: CGSize(width: 720, height: 850)) {
+            await network(details: .runtime(.init(objectID: runtimeID, providerID: provider)))
         },
-        SnapshotScene(name: "workspace-tools-unlisted", size: CGSize(width: 640, height: 480)) {
-            await workspace(toolNames: [])
+        SnapshotScene(name: "network-workspace-open", size: CGSize(width: 720, height: 850)) {
+            await network(details: .workspace(sampleWorkspace.key))
         },
         SnapshotScene(name: "new-timeline-loading-folders", size: CGSize(width: 420, height: 320)) {
             let transport = FixtureNetworkTransport(objects: objects, page: .init(entries: []))
@@ -196,16 +196,17 @@ struct SnapshotScene {
         ))
     }
 
-    private static func network(silent: Bool = false) async -> AnyView {
+    private static func network(silent: Bool = false, details: NetworkSidebarSelection? = nil) async -> AnyView {
         let extra = NetworkRuntime(
-            key: .init(objectID: UUID(), providerID: "worker-02"), name: "Package builder", summary: "",
-            capabilities: [], backendHealth: .failed, backendKind: nil, backendVersion: nil,
+            key: .init(objectID: UUID(), providerID: "worker-02"), name: "Package builder",
+            backendHealth: .failed, backendKind: nil, backendVersion: nil,
             provenance: .init(providerID: "worker-02", nodeID: UUID(uuidString: "98B210AF-0000-4000-8000-000000000002")), compatibility: compatible
         )
-        let transport = FixtureNetworkTransport(objects: objects + [.runtime(extra)], page: .init(entries: []))
+        let catalog = objects + [.workspace(sampleWorkspace)] + (details == nil ? [.runtime(extra)] : [])
+        let transport = FixtureNetworkTransport(objects: catalog, page: .init(entries: []))
         if silent { transport.silentProviders = ["worker-02"] }
         return AnyView(NetworkPage(session: await Self.session(transport), timelines: .init(transport: transport),
-                                   reports: NetworkNodeReports(), open: { _ in }).environment(\.networkInspection, transport))
+                                   reports: NetworkNodeReports(), dialogs: .init(), target: details?.key, open: { _ in }).environment(\.networkInspection, transport))
     }
 
     private static func sidebar(_ session: NetworkClientSession, transport: FixtureNetworkTransport) -> AnyView {
@@ -226,7 +227,7 @@ struct SnapshotScene {
             let origin = NetworkProvenance(providerID: name, nodeID: nodeID)
             let runtime = NetworkObjectKey(objectID: UUID(), providerID: name)
             catalog.append(.runtime(NetworkRuntime(
-                key: runtime, name: name, summary: "", capabilities: [], backendHealth: .healthy,
+                key: runtime, name: name, backendHealth: .healthy,
                 backendKind: nil, backendVersion: nil, provenance: origin, compatibility: compatible
             )))
             for title in titles {
@@ -276,8 +277,9 @@ struct SnapshotScene {
 
     private static let objects: [DiscoveredNetworkObject] = [
         .runtime(NetworkRuntime(
-            key: .init(objectID: runtimeID, providerID: provider), name: "Fixture Agent", summary: "",
-            capabilities: [], backendHealth: .healthy, backendKind: nil, backendVersion: nil,
+            key: .init(objectID: runtimeID, providerID: provider), name: "Fixture Agent",
+            launchFingerprint: "01dc4f88", rawCapabilitiesJSON: "{\n  \"tools\" : true\n}",
+            backendHealth: .healthy, backendKind: "local-command", backendVersion: "0.5.0",
             provenance: .init(providerID: provider, nodeID: UUID(uuidString: "46279C5D-0000-4000-8000-000000000001")), compatibility: compatible
         )),
         .timeline(NetworkTimelineRef(
@@ -393,19 +395,12 @@ struct SnapshotScene {
         return session
     }
 
-    /// A Workspace whose advertisement does not hold every tool.
-    private static func workspace(toolNames: [String]) async -> AnyView {
-        let workspace = NetworkWorkspaceRef(
-            key: .init(objectID: UUID(uuidString: "00000000-0000-4000-8000-0000000000C1")!, providerID: provider),
-            uri: "file:///Users/me/projects/app", trustLevel: .restricted, status: .active, effectiveStatus: .available,
-            toolNames: toolNames, toolsComplete: false,
-            provenance: .init(providerID: provider), compatibility: compatible
-        )
-        let session = await Self.session(FixtureNetworkTransport(objects: [.workspace(workspace)], page: .init(entries: [])))
-        return AnyView(NetworkWorkspaceDetailView(key: workspace.key, session: session, onOpenTimeline: { _ in })
-            // Its scroll view has no size of its own, and the window would shrink.
-            .frame(width: 640, height: 480))
-    }
+    private static let sampleWorkspace = NetworkWorkspaceRef(
+        key: .init(objectID: UUID(uuidString: "00000000-0000-4000-8000-0000000000C1")!, providerID: provider),
+        uri: "file:///Users/me/projects/app", trustLevel: .restricted, status: .active, effectiveStatus: .available,
+        toolNames: ["Read file", "Search"], toolsComplete: false,
+        provenance: .init(providerID: provider), compatibility: compatible
+    )
 
     /// Running fixtures end their replay with a permission update. History alone
     /// can be ready before that replay, especially on a busy build host.

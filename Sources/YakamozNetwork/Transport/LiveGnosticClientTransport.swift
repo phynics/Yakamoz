@@ -314,11 +314,14 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
 
     private static func runtimeInstance(from entry: NetworkCatalogEntry) -> NetworkRuntime {
         let snapshot = entry.runtimeInstance
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let json = try? encoder.encode(snapshot?.rawCapabilities ?? [:])
         return NetworkRuntime(
             key: key(for: entry),
             name: snapshot?.name ?? entry.name,
-            summary: "",
-            capabilities: [],
+            launchFingerprint: snapshot?.launchFingerprint,
+            rawCapabilitiesJSON: json.map { String(decoding: $0, as: UTF8.self) } ?? "{}",
             backendHealth: NetworkBackendHealth(reported: snapshot?.health.rawValue),
             backendKind: snapshot?.runtimeKind,
             backendVersion: snapshot?.runtimeVersion,
