@@ -15,6 +15,7 @@ struct NetworkChatView: View {
     @State private var pendingAttach: NetworkWorkspaceRef?
     @SceneStorage("networkInspector.isOpen") private var isInspectorOpen = false
     var focusRequest: Binding<UUID?> = .constant(nil)
+    var scroll: Binding<ScrollPosition> = .constant(ScrollPosition(idType: String.self))
     @State private var sendFocusToken = 0
 
     private var timeline: NetworkTimelineRef? {
@@ -139,7 +140,7 @@ struct NetworkChatView: View {
     @ViewBuilder
     private var content: some View {
         if !model.turns.isEmpty {
-            NetworkTranscriptView(model: model, isOnline: availability.canReadHistory)
+            NetworkTranscriptView(model: model, isOnline: availability.canReadHistory, position: scroll)
         } else if model.isLoadingHistory {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if !model.hasLoadedHistory {

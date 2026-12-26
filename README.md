@@ -82,6 +82,11 @@ Yakamoz sends no username or password to Zenoh.
 Existing MQTT profiles keep their settings. To use MQTT (port 1883), run
 `gnostic config broker set --transport mqtt` on the Node and select MQTT in Yakamoz.
 
+**Attention.** Press ⌘1 to review pending approvals, failed Turns and work in progress
+across Timelines opened since launch. Open a Timeline to review its request.
+A Node can omit details of the action. A sent answer is provisional until the Node
+reports its decision. Decisions remain visible during this session.
+
 **Sidebar.** Yakamoz combines Node lists with live advertisements to show older Timelines too.
 If a list fails, refresh with ⌘R. Each row shows the Runtime and current activity. The plus button creates a Timeline on a Runtime
 that you choose, in a scratch folder or in a project folder that the Node's operator allows. When
@@ -117,6 +122,7 @@ front window. Closing a Timeline removes it from every window that shares it.
 | --- | --- |
 | ⌘N | New Timeline |
 | ⇧⌘N | New Window |
+| ⌘1 | Attention |
 | ⌘I | Toggle the inspector |
 | ⌘L | Focus the composer |
 | ⌘. | Stop the running Turn |

@@ -20,6 +20,9 @@ struct SnapshotScene {
             let transport = FixtureNetworkTransport(objects: [objects[0]], page: .init(entries: []))
             return AnyView(NetworkWelcomeView(session: await Self.session(transport)))
         },
+        SnapshotScene(name: "attention") { await attention() },
+        SnapshotScene(name: "attention-narrow", size: CGSize(width: 400, height: 680)) { await attention(narrow: true) },
+        SnapshotScene(name: "attention-empty") { AnyView(NetworkAttentionView(page: .init()) { _ in }) },
         SnapshotScene(name: "sidebar-activity", size: CGSize(width: 220, height: 550)) {
             let activities: [NetworkTimelineActivity] = [
                 .incompatible, .offline, .waiting(answerSent: false), .waiting(answerSent: true),
@@ -182,6 +185,27 @@ struct SnapshotScene {
         AnyView(List { NetworkSidebarSection(
             session: session, timelines: NetworkTimelineStore(transport: transport), dialogs: NetworkTimelineDialogs()
         ) }.listStyle(.sidebar))
+    }
+
+    private static func attention(narrow: Bool = false) async -> AnyView {
+        let transport = FixtureNetworkTransport(
+            objects: objects, page: running.page,
+            runningUpdates: running.runningUpdates.dropLast() + [.init(sequence: 5, permissions: [
+                .init(id: "1", toolCallID: "t2", title: narrow
+                      ? "Run: brew install foo and update dependencies for the development environment in this Workspace"
+                      : "Run: brew install foo", status: .pending)
+            ])]
+        )
+        let store = NetworkTimelineStore(transport: transport)
+        let model = store.model(for: timelineKey.objectID)
+        await model.loadNewest()
+        for _ in 0..<100 where model.turns.last?.pendingPermissions.isEmpty != false {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        let session = await Self.session(transport)
+        let page = store.attention(in: .init(catalog: session.catalog))
+        precondition(page.approvals.count == 1)
+        return AnyView(NetworkAttentionView(page: page, back: {}) { _ in })
     }
 
     private static let provider = "node.fixture"

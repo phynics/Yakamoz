@@ -11,17 +11,25 @@ struct NetworkRootView: View {
     @Environment(\.appearsActive) private var active
     @Environment(\.scenePhase) private var phase
     @State private var windowID = UUID()
+    @State private var previous: NetworkObjectKey?
     @State private var focusRequest: UUID?
+    @State private var scroll = ScrollPosition(idType: String.self)
 
     private var selectedTimeline: NetworkObjectKey? {
         if case let .timeline(key) = selection { return key }
         return nil
     }
 
+    private var attention: NetworkAttention {
+        guard session.state.isOnline else { return NetworkAttention() }
+        return timelines.attention(in: .init(catalog: session.catalog, openSessions: session.openSessions))
+    }
+
     @State private var selection: NetworkSidebarSelection?
     @State private var dialogs = NetworkTimelineDialogs()
 
     var body: some View {
+        let page = attention
         NavigationSplitView {
             List(selection: $selection) {
                 NetworkSidebarSection(session: session, timelines: timelines, dialogs: dialogs)
@@ -43,7 +51,7 @@ struct NetworkRootView: View {
                 if let selection {
                     NetworkDetailView(
                         network: selection, session: session, timelines: timelines, selection: $selection,
-                        focusRequest: $focusRequest
+                        scroll: $scroll, focusRequest: $focusRequest, previous: previous, attention: page
                     )
                 } else {
                     NetworkWelcomeView(session: session) { dialogs.isCreating = true }
@@ -51,10 +59,17 @@ struct NetworkRootView: View {
             }
         }
         .focusedSceneValue(\.windowCommands, WindowCommands(
-            dialogs: dialogs, selectedTimeline: selectedTimeline
+            dialogs: dialogs, selectedTimeline: selectedTimeline, showAttention: { selection = .attention }
         ))
         .onAppear {
             if let initialTimeline, selection == nil { selection = .timeline(initialTimeline) }
+        }
+        .onChange(of: selection) { old, new in
+            if new == .attention, case let .timeline(key) = old { previous = key }
+            if case let .timeline(key) = new, old != .attention || previous?.objectID != key.objectID {
+                if old?.key?.objectID != key.objectID { scroll = ScrollPosition(idType: String.self) }
+            }
+            if new != .attention { previous = nil }
         }
         .onChange(of: active && phase == .active ? selectedTimeline?.objectID : nil, initial: true) { _, id in
             timelines.setVisibleTimeline(id, in: windowID)
@@ -62,6 +77,7 @@ struct NetworkRootView: View {
         .onDisappear { timelines.setVisibleTimeline(nil, in: windowID) }
         // Close detaches the model that the windows share, so each of them must leave it.
         .onChange(of: session.closedKeys) { old, new in
+            if let previous, NetworkSidebarSelection.timeline(previous).isClosed(by: new.dropFirst(old.count)) { self.previous = nil }
             if selection?.isClosed(by: new.dropFirst(old.count)) == true { selection = nil }
         }
     }
@@ -74,13 +90,20 @@ struct NetworkDetailView: View {
     let timelines: NetworkTimelineStore
     @Binding var selection: NetworkSidebarSelection?
 
+    @Binding var scroll: ScrollPosition
     @Binding var focusRequest: UUID?
+    let previous: NetworkObjectKey?
+    let attention: NetworkAttention
 
     /// Timelines open the network chat; Runtimes and Workspaces open detail surfaces whose
     /// timeline links route back through the sidebar selection.
     var body: some View {
         let openTimeline: (NetworkObjectKey) -> Void = { selection = .timeline($0) }
         switch network {
+        case .attention:
+            NetworkAttentionView(page: attention, back: previous.map { key in
+                { openTimeline(session.currentKey(for: key)) }
+            }, open: openTimeline)
         case let .timeline(key):
             Group {
                 if session.ambiguousTimelineIDs.contains(key.objectID) {
@@ -93,7 +116,7 @@ struct NetworkDetailView: View {
                 } else {
                     NetworkChatView(
                         key: key, session: session, model: timelines.model(for: key.objectID),
-                        focusRequest: $focusRequest
+                        focusRequest: $focusRequest, scroll: $scroll
                     )
                     // Preserve the draft when a restarted Node changes provider ID.
                     .id(key.objectID)

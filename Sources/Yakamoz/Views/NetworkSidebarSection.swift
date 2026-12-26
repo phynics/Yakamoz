@@ -1,7 +1,7 @@
 import SwiftUI
 import YakamozNetwork
 
-/// Connection settings remain reachable even when discovery is empty.
+/// Connection and Attention remain reachable even when discovery is empty.
 struct NetworkSidebarSection: View {
     @Environment(\.openWindow) private var openWindow
     let session: NetworkClientSession
@@ -42,6 +42,10 @@ struct NetworkSidebarSection: View {
         if !session.state.isActive {
             SettingsLink { Text("Open Network Settings…") }.buttonStyle(.link)
         }
+        Label("Attention", systemImage: "hand.raised")
+            .badge(session.state.isOnline ? timelines.attention(in: content).approvals.count : 0)
+            .tag(NetworkSidebarSelection.attention)
+
         if session.state.isOnline {
             Section("Timelines") {
                 if session.hasIncompleteTimelineList {
@@ -107,10 +111,11 @@ struct NetworkSidebarSection: View {
     /// Only this app forgets the object. No Node operation deletes a Timeline.
     private func closeButton(_ item: NetworkSidebarSelection) -> some View {
         Button("Close") {
-            session.closeSession(item.key)
+            guard let key = item.key else { return }
+            session.closeSession(key)
             if case let .timeline(key) = item { timelines.close(key.objectID) }
         }
-        .disabled(session.openSessions[item.key] == nil)
+        .disabled(item.key.flatMap { session.openSessions[$0] } == nil)
     }
 
     private func statusRow(_ text: String, systemImage: String) -> some View {

@@ -210,6 +210,17 @@ struct NetworkClientSessionTests {
         #expect(!model.sendDraft())
         #expect(store.model(for: id) !== model)
 
+        // Even a store with an existing request cannot label it as either Node's.
+        let other = NetworkTimelineStore(transport: turns)
+        let pending = other.model(for: id)
+        defer { other.close(id) }
+        pending.send("hi")
+        let turn = try #require(pending.turns.last?.id)
+        try await turns.wait(for: .run(turn, prompt: "hi"))
+        let request = NetworkTurnPermission(id: "a", toolCallID: "b", title: "Read", status: .pending)
+        turns.emit(.init(sequence: 1, permissions: [request]), for: turn)
+        try await eventually("a pending approval") { pending.turns.last?.pendingPermissions == [request] }
+        #expect(other.attention(in: content).approvals.isEmpty)
         await session.ingest(.providerEvicted(providerID: "second"))
         #expect(session.canEditTimeline(a.key))
         #expect(session.catalog.ambiguousTimelineIDs.isEmpty)
@@ -735,6 +746,7 @@ struct NetworkClientSessionTests {
         #expect(replacement !== old)
         #expect(replacement.draft.isEmpty)
         #expect(replacement.turns.isEmpty)
+        #expect(store.attention(in: NetworkSidebarContent(catalog: session.catalog)).approvals.isEmpty)
         // An action that still holds the old model must not send anything to the new Node.
         #expect(!old.sendDraft())
         await old.answer(request, in: turn, approved: true)

@@ -170,14 +170,17 @@ struct TurnLiveTests {
         try await eventually("the request", limit: .seconds(15)) {
             asking.turns.last?.pendingPermissions.isEmpty == false
         }
-        let turn = try #require(asking.turns.last)
-        let request = try #require(turn.pendingPermissions.first)
-        #expect(other.isBusy)
-        await asking.answer(request, in: turn.id, approved: true)
+        let page = store.attention(in: .init(catalog: session.catalog))
+        let card = try #require(page.approvals.first)
+        #expect(card.item.id == key)
+        #expect(page.running.contains { $0.model === other })
+        let request = try #require(card.permission)
+        await card.model.answer(request, in: card.turn.id, approved: true)
         if let id = other.turns.last?.id { await other.cancel(id) }
         try await eventually("both Turns", limit: .seconds(25)) { !other.isBusy && !asking.isBusy }
         #expect(asking.turns.last?.phase == .ended(.completed))
         #expect(asking.turns.last?.permissions.first?.status == .selected)
+        #expect(store.attention(in: .init(catalog: session.catalog)).approvals.isEmpty)
         #expect(session.catalog.timelines.values.filter { $0.key.objectID == oldest }.count == 1)
         await session.stop()
     }

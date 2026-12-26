@@ -107,4 +107,35 @@ public final class NetworkTimelineStore {
         if limited { return .limited }
         return unread ? .finished : .quiet
     }
+
+    /// Preserve sidebar order, even when a request is answered. Reading this projection
+    /// never opens a new Timeline or initiates a network call.
+    public func attention(in content: NetworkSidebarContent) -> NetworkAttention {
+        var page = NetworkAttention()
+        var included = Set<UUID>()
+        for item in content.timelines {
+            guard !item.isAmbiguous, let model = models[item.id.objectID] else { continue }
+            let turns = model.turns
+            guard let latest = turns.last else { continue }
+            let activity = activity(for: item, model: model, turns: turns)
+            guard activity != .offline, activity != .incompatible, included.insert(model.timelineID).inserted else { continue }
+            func entry(_ turn: NetworkTranscriptTurn, _ request: NetworkTurnPermission? = nil) -> NetworkAttentionEntry {
+                NetworkAttentionEntry(
+                    item: item, model: model, turn: turn, activity: activity, permission: request,
+                    askedAt: request.flatMap { model.askedAt($0, in: turn.id) },
+                    isAnswerSent: request.map { model.isAnswerSent($0, in: turn.id) } ?? false
+                )
+            }
+            switch activity {
+            case .waiting:
+                for turn in turns where turn.phase == .running {
+                    page.approvals.append(contentsOf: turn.pendingPermissions.map { entry(turn, $0) })
+                }
+            case .attention: page.issues.append(entry(latest))
+            case .running: page.running.append(entry(latest))
+            default: break
+            }
+        }
+        return page
+    }
 }

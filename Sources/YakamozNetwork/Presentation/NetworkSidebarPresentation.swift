@@ -2,13 +2,15 @@ import Foundation
 
 /// The selected object of the Network sections.
 public enum NetworkSidebarSelection: Hashable, Sendable {
+    case attention
     case runtime(NetworkObjectKey)
     case timeline(NetworkObjectKey)
     case workspace(NetworkObjectKey)
 
     /// The provider-scoped identity behind the selection.
-    public var key: NetworkObjectKey {
+    public var key: NetworkObjectKey? {
         switch self {
+        case .attention: nil
         case let .runtime(value), let .timeline(value), let .workspace(value):
             value
         }
@@ -20,6 +22,7 @@ public enum NetworkSidebarSelection: Hashable, Sendable {
     /// provider offers it.
     public func isClosed(by keys: some Sequence<NetworkObjectKey>) -> Bool {
         if case let .timeline(key) = self { return keys.contains { $0.objectID == key.objectID } }
+        guard let key else { return false }
         return keys.contains(key)
     }
 }

@@ -10,11 +10,13 @@ struct TimelineWindow: Hashable, Codable {
     private enum CodingKeys: CodingKey { case id }
 }
 
-/// The key window supplies the dialog presenter.
+/// The key window supplies the dialog presenter and navigation action. An
+/// Attention page can keep a transcript mounted without exposing its commands.
 struct WindowCommands: FocusedValueKey {
     typealias Value = Self
     let dialogs: NetworkTimelineDialogs
     let selectedTimeline: NetworkObjectKey?
+    let showAttention: @MainActor () -> Void
 }
 
 struct TimelineCommands: FocusedValueKey {
@@ -61,6 +63,9 @@ struct YakamozCommands: Commands {
         }
 
         CommandGroup(after: .sidebar) {
+            Button("Attention") { window?.showAttention() }
+                .keyboardShortcut("1")
+                .disabled(window == nil)
             Button("Toggle Inspector") { active?.toggleInspector() }
                 .keyboardShortcut("i")
                 .disabled(active == nil)

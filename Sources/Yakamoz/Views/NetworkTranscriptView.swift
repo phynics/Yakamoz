@@ -6,7 +6,7 @@ struct NetworkTranscriptView: View {
     let model: NetworkTimelineModel
     let isOnline: Bool
     /// Follows the first visible Turn, which then keeps its place when older ones appear above it.
-    @State private var position = ScrollPosition(idType: String.self)
+    @Binding var position: ScrollPosition
 
     var body: some View {
         ScrollView {

@@ -149,6 +149,10 @@ public final class NetworkTimelineModel {
 
     func followedWhileRunning(_ turnID: String) -> Bool { followed[turnID] != nil }
 
+    func askedAt(_ permission: NetworkTurnPermission, in turnID: String) -> Date? {
+        followed[turnID]?.state.permissionArrivals[permission.id]
+    }
+
     private func merge(_ past: NetworkHistoryTurn) -> NetworkTranscriptTurn {
         guard let turn = followed[past.id] else {
             return NetworkTranscriptTurn(
