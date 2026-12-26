@@ -10,6 +10,8 @@ public struct NetworkCatalogState: Equatable, Sendable {
     public private(set) var runtimes: [NetworkObjectKey: NetworkRuntime]
     /// Timelines keyed by their provider-scoped identity.
     public private(set) var timelines: [NetworkObjectKey: NetworkTimelineRef]
+    /// A Node has only a few advertisement slots. Older Timelines remain usable.
+    private(set) var unadvertisedTimelines: Set<NetworkObjectKey> = []
     /// Workspaces keyed by their provider-scoped identity.
     public private(set) var workspaces: [NetworkObjectKey: NetworkWorkspaceRef]
 
@@ -18,6 +20,18 @@ public struct NetworkCatalogState: Equatable, Sendable {
         runtimes = [:]
         timelines = [:]
         workspaces = [:]
+    }
+
+    /// Gnostic routes Timeline calls by UUID and prefers an advertisement
+    /// over a list result. That is unsafe when different Nodes own this ID.
+    /// A restart can briefly advertise one stable Node under two providers.
+    public var ambiguousTimelineIDs: Set<UUID> {
+        let groups = Dictionary(grouping: timelines.values) { $0.key.objectID }
+        return Set(groups.compactMap { id, owners -> UUID? in
+            guard owners.count > 1 else { return nil }
+            let nodes = Set(owners.map { $0.provenance.nodeID ?? runtime(for: $0)?.provenance.nodeID })
+            return nodes.count == 1 && !nodes.contains(nil) ? nil : id
+        })
     }
 
     /// Whether the catalog holds no objects.
@@ -40,7 +54,11 @@ public struct NetworkCatalogState: Equatable, Sendable {
         case let .discovered(object):
             insert(object)
         case let .deadvertised(key):
-            remove(key)
+            if timelines[key] != nil {
+                unadvertisedTimelines.insert(key)
+            } else {
+                remove(key)
+            }
         case let .providerEvicted(providerID):
             removeProvider(providerID)
         case .connectionLost:
@@ -58,8 +76,25 @@ public struct NetworkCatalogState: Equatable, Sendable {
             runtimes[value.key] = value
         case let .timeline(value):
             timelines[value.key] = value
+            unadvertisedTimelines.remove(value.key)
         case let .workspace(value):
             workspaces[value.key] = value
+        }
+    }
+
+    public func isAdvertised(_ key: NetworkObjectKey) -> Bool {
+        object(for: key) != nil && !unadvertisedTimelines.contains(key)
+    }
+
+    /// Replace only the unadvertised rows as of the start of this request. A live
+    /// advertisement is newer than a page of the list and can carry a longer title.
+    mutating func mergeTimelines(_ list: [NetworkTimelineRef], replacing previous: Set<NetworkObjectKey>) {
+        for key in previous where unadvertisedTimelines.contains(key) {
+            remove(key)
+        }
+        for timeline in list where timelines[timeline.key] == nil {
+            timelines[timeline.key] = timeline
+            unadvertisedTimelines.insert(timeline.key)
         }
     }
 
@@ -67,12 +102,14 @@ public struct NetworkCatalogState: Equatable, Sendable {
     public mutating func remove(_ key: NetworkObjectKey) {
         runtimes[key] = nil
         timelines[key] = nil
+        unadvertisedTimelines.remove(key)
         workspaces[key] = nil
     }
 
     /// Removes every object advertised by `providerID`.
     public mutating func removeProvider(_ providerID: String) {
         runtimes = runtimes.filter { $0.key.providerID != providerID }
+        unadvertisedTimelines = unadvertisedTimelines.filter { $0.providerID != providerID }
         timelines = timelines.filter { $0.key.providerID != providerID }
         workspaces = workspaces.filter { $0.key.providerID != providerID }
     }

@@ -2,13 +2,15 @@ import Foundation
 
 /// The selected object of the Network sections.
 public enum NetworkSidebarSelection: Hashable, Sendable {
+    case attention
     case runtime(NetworkObjectKey)
     case timeline(NetworkObjectKey)
     case workspace(NetworkObjectKey)
 
     /// The provider-scoped identity behind the selection.
-    public var key: NetworkObjectKey {
+    public var key: NetworkObjectKey? {
         switch self {
+        case .attention: nil
         case let .runtime(value), let .timeline(value), let .workspace(value):
             value
         }
@@ -20,6 +22,7 @@ public enum NetworkSidebarSelection: Hashable, Sendable {
     /// provider offers it.
     public func isClosed(by keys: some Sequence<NetworkObjectKey>) -> Bool {
         if case let .timeline(key) = self { return keys.contains { $0.objectID == key.objectID } }
+        guard let key else { return false }
         return keys.contains(key)
     }
 }
@@ -32,6 +35,7 @@ public struct NetworkTimelineItem: Identifiable, Equatable, Sendable {
     /// The Runtime name, and the Node when more than one Node is on the network.
     public let subtitle: String
     public let status: NetworkEntityStatus
+    public let isAmbiguous: Bool
 
     public var id: NetworkObjectKey { timeline.key }
 }
@@ -56,18 +60,26 @@ public struct NetworkSidebarContent: Equatable, Sendable {
 
         let offlineKeys = Set(offline.keys)
         let nodeCount = Set(catalog.keys.map(\.providerID)).count
+        let conflicts = catalog.ambiguousTimelineIDs
         timelines = all.sortedTimelines.map { timeline in
             let runtime = all.runtime(for: timeline)
             let name = runtime?.name ?? "No Runtime"
+            let node = timeline.provenance.nodeID ?? runtime?.provenance.nodeID
+            let shortID = (node?.uuidString ?? timeline.key.providerID).prefix(8)
             var status = NetworkEntityStatus.of(timeline, isOffline: offlineKeys.contains(timeline.key))
+            let isAmbiguous = conflicts.contains(timeline.key.objectID)
+            if status == .live, isAmbiguous {
+                status = .degraded("More than one Node offers this Timeline ID.")
+            }
             if status == .live, runtime.map({ offlineKeys.contains($0.key) }) ?? true {
                 status = .degraded("The Runtime of this Timeline is not on the network, so it cannot run Turns.")
             }
             return NetworkTimelineItem(
                 timeline: timeline,
                 runtime: runtime,
-                subtitle: nodeCount > 1 ? "\(name) · \(timeline.provenance.displayName)" : name,
-                status: status
+                subtitle: nodeCount > 1 ? "\(name) · \(shortID)" : name,
+                status: status,
+                isAmbiguous: isAmbiguous
             )
         }
         runtimes = all.sortedRuntimes

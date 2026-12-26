@@ -21,6 +21,8 @@ public struct NetworkTurnState: Sendable, Equatable {
     public private(set) var plans: [NetworkTurnPlan] = []
     public private(set) var permissions: [NetworkTurnPermission] = []
     public private(set) var outcome: NetworkTurnOutcome?
+    /// Only live delivery establishes a local time, even if replay fills a gap first.
+    private(set) var permissionArrivals: [String: Date] = [:]
     private var buffered: [Int: NetworkTurnUpdate] = [:]
 
     public init() {}
@@ -40,8 +42,13 @@ public struct NetworkTurnState: Sendable, Equatable {
         isFinished ? [] : permissions.filter { $0.status == .pending }
     }
 
-    public mutating func receiveLive(_ update: NetworkTurnUpdate) {
+    public mutating func receiveLive(_ update: NetworkTurnUpdate, at arrival: Date = .now) {
         guard !isFinished, update.sequence > cursor else { return }
+        for request in update.permissions where request.status == .pending {
+            if permissionArrivals[request.id] == nil && !permissions.contains(where: { $0.id == request.id }) {
+                permissionArrivals[request.id] = arrival
+            }
+        }
         guard update.sequence == cursor + 1 else {
             buffered[update.sequence] = update
             return

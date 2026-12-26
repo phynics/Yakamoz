@@ -9,12 +9,65 @@ struct NetworkSettingsTests {
     func defaults() {
         let settings = NetworkSettings(defaults: TestDefaults.make())
         #expect(settings.host == "127.0.0.1")
-        #expect(settings.port == 1883)
+        #expect(settings.transport == NetworkTransportKind.preferred)
+        #expect(settings.port == NetworkTransportKind.preferred.port)
         #expect(settings.namespace == "gnostic")
         #expect(settings.identity == "yakamoz")
         #expect(settings.username == "")
         #expect(settings.isEnabled == false)
         #expect(settings.validate().isEmpty)
+    }
+
+    @Test func keepsExistingMQTTAndSwitchesOnlyStandardPorts() throws {
+        let defaults = TestDefaults.make()
+        defaults.set("existing", forKey: "networkSettings.host")
+        let settings = NetworkSettings(defaults: defaults)
+        #expect(settings.transport == .mqtt)
+        #expect(settings.port == 1883)
+        settings.transport = .zenoh
+        #expect(settings.port == 7447)
+        settings.transport = .mqtt
+        #expect(settings.port == 1883)
+        settings.port = 5000
+        settings.transport = .zenoh
+        #expect(settings.port == 5000)
+        settings.persist()
+        #expect(NetworkSettings(defaults: defaults, supportsZenoh: true).snapshot == settings.snapshot)
+    }
+
+    @Test func importedZenohSettingsRequireExplicitOptInOnMQTTOnlyBuilds() {
+        let defaults = TestDefaults.make()
+        let original = NetworkSettings(defaults: defaults)
+        original.transport = .zenoh
+        original.isEnabled = true
+        original.persist()
+        let intel = NetworkSettings(defaults: defaults, supportsZenoh: false)
+        #expect(intel.transport == .mqtt)
+        #expect(intel.port == 1883)
+        #expect(!intel.isEnabled)
+        original.port = 4555
+        original.persist()
+        intel.reload()
+        #expect(intel.transport == .mqtt)
+        #expect(intel.port == 4555)
+        #expect(!intel.isEnabled)
+        #expect(NetworkSettings(defaults: defaults, supportsZenoh: true).snapshot == original.snapshot)
+    }
+
+    @Test func zenohNeverUsesMQTTLogin() throws {
+        let settings = NetworkSettings(defaults: TestDefaults.make())
+        settings.transport = .zenoh
+        let secrets = FakeSecretStore()
+        try settings.applyPassword("secret", secrets: secrets)
+        #expect(settings.validate(password: "secret").isEmpty)
+        settings.username = "user"
+        let zenoh = try settings.brokerConfiguration(secrets: secrets)
+        #expect(zenoh.username == nil && zenoh.password == nil)
+        settings.transport = .mqtt
+        settings.port = zenoh.port
+        let mqtt = try settings.brokerConfiguration(secrets: secrets)
+        #expect(mqtt.password == "secret")
+        #expect(!zenoh.isSameNetwork(as: mqtt))
     }
 
     @Test("Non-secret fields persist and reload")
@@ -52,6 +105,7 @@ struct NetworkSettingsTests {
     @Test("A password without a username is rejected")
     func passwordRequiresUsername() {
         let settings = NetworkSettings(defaults: TestDefaults.make())
+        settings.transport = .mqtt
         #expect(settings.validate(password: "pw").contains(.passwordWithoutUsername))
 
         settings.username = "operator"
@@ -97,6 +151,7 @@ struct NetworkSettingsTests {
     func brokerConfiguration() throws {
         let secrets = FakeSecretStore()
         let settings = NetworkSettings(defaults: TestDefaults.make())
+        settings.transport = .mqtt
         settings.host = " broker.local "
         settings.username = " operator "
         settings.namespace = "team"
@@ -170,6 +225,7 @@ struct NetworkSettingsTests {
     @Test(arguments: [NetworkSettingsIssue.emptyHost, .invalidPort(0), .passwordWithoutUsername])
     func `invalid settings never connect at launch`(issue: NetworkSettingsIssue) async throws {
         let settings = NetworkSettings(defaults: TestDefaults.make())
+        settings.transport = .mqtt
         let secrets = FakeSecretStore()
         let transport = FakeGnosticTransport()
         settings.isEnabled = true

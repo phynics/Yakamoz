@@ -23,7 +23,8 @@ make check            # import rules that the compiler cannot check; needs no bu
 make test-network     # the same tests without a build of the app: the fast loop
 make snapshots        # PNG + accessibility text of each UI scene into .build/snapshots
 make run              # run the app with private data and settings
-make e2e              # opt-in live tests against a private broker and a real Gnostic Node
+make e2e              # private MQTT broker and a real Gnostic Node
+make e2e TRANSPORT=zenoh  # private Zenoh router on Apple Silicon
 ```
 
 `TEST_FILTER` matches the type name of a suite; `make test` fails when the filter matches nothing
@@ -45,8 +46,8 @@ so tests pass locally and trap in CI. Keep the `settings.configs.debug`/`release
 
 `make e2e` is excluded from `make verify` and CI. `Scripts/node-harness.sh` starts a private
 broker and a Node with deterministic Runtimes, so it needs no LLM, no `~/.gnostic`, and no
-running broker. It needs `node`, `npm`, and `mosquitto` (or Nix). Run it for every change to
-`LiveGnosticClientTransport.swift` or to the Gnostic pin: offline tests cannot see a wire
+running broker. It needs `node`, `npm`, and `mosquitto` (or Nix). On Apple Silicon run both transports for every change to
+`LiveGnosticClientTransport.swift` or to the Gnostic pin: elsewhere run MQTT. Offline tests cannot see a wire
 change. When it fails, read `.build/node-harness/run/node.log`.
 
 The fixture agent answers `fixture reply: <prompt>`. Markers in the prompt change that:
@@ -72,9 +73,9 @@ the one test exception; its mapping tests are offline). No file imports a `Posit
 Gnostic brings that package along for its Nodes. Match a file's existing test framework; don't mix
 within a file.
 
-Dependencies resolve from released versions, never from a local path. `Gnostic` 0.5.0 is
-unreleased, so `Gnostic` may use a `revision:` pin until it ships (#42, ADR 0004). It is pinned to
-commit `b4c7aa533f24b8397414b3f1415d0a0d553522d0` (protocol major 3). To develop against an
+Dependencies resolve from exact releases or version ranges, never from a local path or a
+revision. Gnostic is pinned to 0.5.0-rc.1 (protocol major 3, #42, ADR 0004).
+To develop against an
 unreleased Gnostic change, use an Xcode local package override in your working copy only; do not
 commit a path dependency. Moving the pin is work with its own issue.
 

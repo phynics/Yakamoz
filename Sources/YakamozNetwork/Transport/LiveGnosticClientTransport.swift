@@ -48,7 +48,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
             host: configuration.host,
             port: configuration.port,
             namespace: configuration.namespace,
-            transport: .mqtt,
+            transport: configuration.transport == .zenoh ? .zenoh : .mqtt,
             username: configuration.username,
             password: configuration.password
         )
@@ -81,7 +81,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
         // The later call stopped this session, but its objects are still readable.
         guard attempt == self.attempt else { throw Self.replacedError }
         startForwarding(updates)
-        startMonitoring(session)
+        startMonitoring(session, endpoint: configuration.transport.endpoint)
         for entry in existing {
             if let object = Self.map(entry) {
                 continuation?.yield(.discovered(object))
@@ -117,12 +117,12 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
     }
 
     /// A Gnostic session never reconnects, and it reports a loss only as a flag.
-    private func startMonitoring(_ session: GnosticConsumerSession) {
+    private func startMonitoring(_ session: GnosticConsumerSession, endpoint: String) {
         monitorTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled, session.hasLostConnection else { continue }
-                self?.continuation?.yield(.connectionLost(reason: "The broker connection closed."))
+                self?.continuation?.yield(.connectionLost(reason: "The \(endpoint) connection closed."))
                 return
             }
         }
@@ -137,6 +137,41 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
         }
     }
 
+    private var ambiguousTimelineIDs: Set<UUID> = []
+
+    public func setAmbiguousTimelineIDs(_ ids: Set<UUID>) {
+        ambiguousTimelineIDs = ids
+    }
+
+    private func requireUniqueTimeline(_ id: UUID) throws {
+        if ambiguousTimelineIDs.contains(id) { throw NetworkCallError(reasonCode: "timelineAmbiguous") }
+    }
+
+    public func listTimelines(on node: NetworkProvenance) async throws -> [NetworkTimelineRef] {
+        guard let session else { throw NetworkCallError(reasonCode: "notConnected") }
+        let list = try await Self.mappingErrors {
+            try await session.timelineClient().list(providerID: node.providerID)
+        }
+        guard session === self.session else { throw NetworkCallError(reasonCode: "notConnected") }
+        return list.map { Self.map($0, on: node) }
+    }
+
+    static func map(_ status: TimelineStatus, on node: NetworkProvenance) -> NetworkTimelineRef {
+        NetworkTimelineRef(
+            key: NetworkObjectKey(objectID: status.timelineID, providerID: node.providerID),
+            title: status.title,
+            isArchived: status.isArchived,
+            isPrivate: status.isPrivate,
+            runtimeInstanceID: status.runtimeInstanceID,
+            attachedWorkspaceIDs: status.attachedWorkspaceIDs,
+            provenance: node,
+            compatibility: NetworkCompatibility(
+                protocolMajor: status.protocolMajor,
+                isCompatible: status.protocolMajor == NetworkCompatibility.supportedProtocolMajor
+            )
+        )
+    }
+
     public func workspaceAttachment(workspaceID: UUID) async throws -> GnosticWorkspaceAttachment {
         guard let workspaceClient else { throw GnosticTransportError.notConnected }
         return Self.map(await workspaceClient.attachmentStatus(workspaceID: workspaceID))
@@ -149,6 +184,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
 
     public func attachWorkspace(workspaceID: UUID, to timelineID: UUID, approved: Bool) async throws {
         guard approved else { throw GnosticTransportError.workspaceApprovalRequired }
+        try requireUniqueTimeline(timelineID)
         guard let workspaceClient else { throw GnosticTransportError.notConnected }
         do {
             try await workspaceClient.attach(
@@ -162,6 +198,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
     }
 
     public func detachWorkspace(workspaceID: UUID, from timelineID: UUID) async throws {
+        try requireUniqueTimeline(timelineID)
         guard let workspaceClient else { throw GnosticTransportError.notConnected }
         do {
             try await workspaceClient.detach(workspaceID: workspaceID, from: timelineID)
@@ -205,7 +242,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
         case GnosticConsumerSessionError.invalidCredentials:
             return .connectionFailed(message(for: error))
         case GnosticConsumerSessionError.brokerUnreachable:
-            text = "The broker did not answer in time. Check the host and the port."
+            text = "The \(configuration.transport.endpoint) did not answer in time. Check the host and the port."
         case let GnosticConsumerSessionError.connectionFailed(detail):
             // The detail is the Swift description of an error, so it goes only to the log.
             Log.network.error("network connection failed: \(detail)")
@@ -333,6 +370,7 @@ extension LiveGnosticClientTransport: NetworkTurnTransport, NetworkHistoryTransp
     public nonisolated var maximumPromptBytes: Int { GnosticWirePayload.maximumTurnMessageBytes }
 
     public func runTurn(_ address: NetworkTurnAddress, prompt: String) async throws {
+        try requireUniqueTimeline(address.timelineID)
         let client = try requireTurnClient()
         try await Self.mappingErrors {
             _ = try await client.run(message: prompt, timelineID: address.timelineID, clientTurnID: address.clientTurnID)
@@ -340,6 +378,7 @@ extension LiveGnosticClientTransport: NetworkTurnTransport, NetworkHistoryTransp
     }
 
     public func turnUpdates(_ address: NetworkTurnAddress) async throws -> AsyncThrowingStream<NetworkTurnUpdate, any Error> {
+        try requireUniqueTimeline(address.timelineID)
         let client = try requireTurnClient()
         let updates = try await Self.mappingErrors {
             try await client.updates(for: address.clientTurnID, timelineID: address.timelineID)
@@ -364,6 +403,7 @@ extension LiveGnosticClientTransport: NetworkTurnTransport, NetworkHistoryTransp
     }
 
     public func replayTurn(_ address: NetworkTurnAddress, after cursor: Int) async throws -> NetworkTurnReplayPage {
+        try requireUniqueTimeline(address.timelineID)
         let client = try requireTurnClient()
         let page = try await Self.mappingErrors {
             try await client.replay(timelineID: address.timelineID, clientTurnID: address.clientTurnID, afterSequence: cursor)
@@ -372,6 +412,7 @@ extension LiveGnosticClientTransport: NetworkTurnTransport, NetworkHistoryTransp
     }
 
     public func cancelTurn(_ address: NetworkTurnAddress) async throws -> Bool {
+        try requireUniqueTimeline(address.timelineID)
         let client = try requireTurnClient()
         return try await Self.mappingErrors {
             try await client.cancel(timelineID: address.timelineID, clientTurnID: address.clientTurnID)
@@ -379,12 +420,15 @@ extension LiveGnosticClientTransport: NetworkTurnTransport, NetworkHistoryTransp
     }
 
     public func answerPermission(_ permissionID: String, approved: Bool, in address: NetworkTurnAddress) async throws {
+        try requireUniqueTimeline(address.timelineID)
         let client = try requireTurnClient()
-        // The answer names its provider, so read the current owner from the catalog.
-        let owners = Set(await session?.networkObjects().filter { $0.timeline?.id == address.timelineID }.map(\.providerID) ?? [])
-        guard owners.count == 1, let owner = owners.first else {
-            throw NetworkCallError(reasonCode: owners.isEmpty ? "timelineUnavailable" : "timelineAmbiguous")
+        guard let session else { throw NetworkCallError(reasonCode: "notConnected") }
+        let owner = try await Self.permissionProvider(for: address.timelineID, in: session.networkObjects()) { provider in
+            let status = try? await session.timelineClient(timeout: .seconds(3))
+                .status(timelineID: address.timelineID, providerID: provider)
+            return status?.timelineID == address.timelineID
         }
+        try requireUniqueTimeline(address.timelineID)
         guard client === turnClient else { throw NetworkCallError(reasonCode: "notConnected") }
         try await Self.mappingErrors {
             try client.respond(
@@ -399,7 +443,30 @@ extension LiveGnosticClientTransport: NetworkTurnTransport, NetworkHistoryTransp
         }
     }
 
+    /// Unlike run and replay, respond requires a provider. Mirror the Gnostic resolver:
+    /// when no owner advertises this Timeline, ask every visible Node concurrently.
+    static func permissionProvider(
+        for timelineID: UUID, in entries: [NetworkCatalogEntry],
+        owns: @escaping @MainActor @Sendable (String) async -> Bool
+    ) async throws -> String {
+        var owners = Set(entries.filter { $0.timeline?.id == timelineID }.map(\.providerID))
+        if owners.isEmpty {
+            let providers = Set(entries.filter { $0.objectType == GnosticObjectType.runtimeInstance }.map(\.providerID))
+            await withTaskGroup(of: String?.self) { group in
+                for provider in providers {
+                    group.addTask { await owns(provider) ? provider : nil }
+                }
+                for await case let owner? in group { owners.insert(owner) }
+            }
+        }
+        guard owners.count == 1, let owner = owners.first else {
+            throw NetworkCallError(reasonCode: owners.isEmpty ? "timelineUnavailable" : "timelineAmbiguous")
+        }
+        return owner
+    }
+
     public func history(timelineID: UUID, from anchor: NetworkHistoryAnchor) async throws -> NetworkHistoryPage {
+        try requireUniqueTimeline(timelineID)
         guard let session else { throw NetworkCallError(reasonCode: "notConnected") }
         let page = try await Self.mappingErrors {
             let start: TimelineHistoryAnchor = switch anchor {
@@ -547,6 +614,7 @@ extension LiveGnosticClientTransport: NetworkTimelineActions {
     }
 
     public func renameTimeline(_ timelineID: UUID, to title: String) async throws {
+        try requireUniqueTimeline(timelineID)
         guard let session else { throw NetworkCallError(reasonCode: "notConnected") }
         try await Self.mappingErrors {
             _ = try await session.timelineClient(timeout: .seconds(10)).update(timelineID: timelineID, title: title)
@@ -571,6 +639,7 @@ extension LiveGnosticClientTransport: NetworkInspectionTransport {
     }
 
     public func timelineDiagnostics(_ timelineID: UUID) async throws -> NetworkTimelineDiagnostics {
+        try requireUniqueTimeline(timelineID)
         guard let session else { throw NetworkCallError(reasonCode: "notConnected") }
         let value: TimelineDiagnostics
         do {

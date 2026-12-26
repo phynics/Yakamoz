@@ -12,9 +12,11 @@ struct NetworkChatView: View {
 
     @Environment(\.networkWorkspaceController) private var workspaceController
     @Environment(\.networkInspection) private var inspection
-    @Environment(\.uiCoordinator) private var coordinator
+    @State private var pendingAttach: NetworkWorkspaceRef?
     @SceneStorage("networkInspector.isOpen") private var isInspectorOpen = false
-    @State private var composerFocusToken = 0
+    var focusRequest: Binding<UUID?> = .constant(nil)
+    var scroll: Binding<ScrollPosition> = .constant(ScrollPosition(idType: String.self))
+    @State private var sendFocusToken = 0
 
     private var timeline: NetworkTimelineRef? {
         guard case let .timeline(timeline)? = session.object(for: key) else { return nil }
@@ -25,8 +27,13 @@ struct NetworkChatView: View {
         timeline.flatMap { session.catalog.runtime(for: $0) }
     }
 
+    private struct HistorySource: Equatable {
+        let key: NetworkObjectKey
+        let availability: NetworkChatAvailability
+    }
+
     private var availability: NetworkChatAvailability {
-        guard let timeline else { return .blocked(reason: "This timeline is no longer on the network.") }
+        guard let timeline else { return .blocked(reason: "This Timeline is no longer on the network.") }
         return .resolve(
             connection: session.state,
             status: .of(timeline, isOffline: !session.isLive(key)),
@@ -40,18 +47,48 @@ struct NetworkChatView: View {
         model.turns.last { $0.phase == .running }
     }
 
+    private var workspaceMenu: NetworkWorkspaceMenu? {
+        guard let workspaceController, timeline != nil else { return nil }
+        return NetworkWorkspaceMenu(
+            timelineKey: key, session: session, controller: workspaceController, pendingAttach: $pendingAttach
+        )
+    }
+
+    private var isComposerDisabled: Bool { availability != .ready || model.history.isQuarantined }
+
+    private func stop() {
+        if let runningTurn, !runningTurn.isStopping { Task { await model.cancel(runningTurn.id) } }
+    }
+
+    private var commands: TimelineCommands {
+        var focus: (@MainActor () -> Void)?
+        var cancel: (@MainActor () -> Void)?
+        if !isComposerDisabled { focus = { sendFocusToken += 1 } }
+        if runningTurn?.isStopping == false { cancel = { stop() } }
+        return TimelineCommands(
+            key: key,
+            toggleInspector: { isInspectorOpen.toggle() },
+            focusComposer: focus,
+            stop: cancel,
+            workspaceMenu: workspaceMenu
+        )
+    }
+
     var body: some View {
         @Bindable var model = model
+        let notice = NetworkChatNotice(blocked: availability.reason, quarantined: model.history.isQuarantined, error: model.errorMessage)
         VStack(spacing: 0) {
-            if let reason = availability.reason {
-                NetworkNoticeBanner(text: reason)
-                Divider()
-            } else if model.history.isQuarantined {
-                NetworkNoticeBanner(text: "The Node found a damaged journal for this Timeline. It is read-only.")
-                Divider()
-            }
-            if let message = model.errorMessage {
-                NetworkNoticeBanner(text: message)
+            if let notice {
+                switch notice {
+                case let .locked(reason):
+                    NetworkNoticeBanner(text: reason)
+                case let .action(message):
+                    HStack {
+                        NetworkNoticeBanner(text: message)
+                        Button("Dismiss", systemImage: "xmark", action: model.dismissError)
+                            .labelStyle(.iconOnly).buttonStyle(.borderless).padding(.trailing)
+                    }
+                }
                 Divider()
             }
             content
@@ -61,23 +98,29 @@ struct NetworkChatView: View {
                 isSending: runningTurn != nil,
                 isStopping: runningTurn?.isStopping == true,
                 onSend: send,
-                onCancel: { if let runningTurn { Task { await model.cancel(runningTurn.id) } } },
-                focusToken: composerFocusToken,
-                isDisabled: availability != .ready || model.history.isQuarantined,
-                disabledReason: availability.reason
+                onCancel: stop,
+                focusToken: sendFocusToken,
+                isDisabled: isComposerDisabled,
+                disabledReason: notice?.reason,
+                maximumPromptBytes: model.maximumPromptBytes
             )
         }
-        .navigationTitle(timeline?.title ?? "Network Timeline")
-        .navigationSubtitle(runtime.map { "Network · \($0.name)" } ?? "Network")
+        .onChange(of: focusRequest.wrappedValue, initial: true) { _, request in
+            if request != nil {
+                focusRequest.wrappedValue = nil
+                sendFocusToken += 1
+            }
+        }
+        .navigationTitle(timeline?.title ?? "Timeline")
+        .navigationSubtitle(NetworkSidebarContent(catalog: session.catalog, openSessions: session.openSessions)
+            .timelines.first { $0.id == key }?.subtitle ?? "")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("Inspector", systemImage: "sidebar.trailing") { isInspectorOpen.toggle() }
                     .help(isInspectorOpen ? "Hide inspector (⌘I)" : "Show inspector (⌘I)")
             }
-            if let workspaceController, timeline != nil {
-                ToolbarItem(placement: .automatic) {
-                    NetworkWorkspaceMenu(timelineKey: key, session: session, controller: workspaceController)
-                }
+            if let workspaceMenu {
+                ToolbarItem(placement: .automatic) { workspaceMenu }
             }
         }
         .inspector(isPresented: $isInspectorOpen) {
@@ -86,9 +129,9 @@ struct NetworkChatView: View {
                     .inspectorColumnWidth(min: 280, ideal: 360, max: 640)
             }
         }
-        .onChange(of: coordinator.toggleInspectorToken) { isInspectorOpen.toggle() }
+        .focusedSceneValue(\.timelineCommands, commands)
         // Runs again when the Timeline or its Runtime comes back, which also finds a lost Turn.
-        .task(id: availability) {
+        .task(id: HistorySource(key: key, availability: availability)) {
             session.openSession(key)
             if availability.canReadHistory { await model.refresh() }
         }
@@ -97,7 +140,7 @@ struct NetworkChatView: View {
     @ViewBuilder
     private var content: some View {
         if !model.turns.isEmpty {
-            NetworkTranscriptView(model: model)
+            NetworkTranscriptView(model: model, isOnline: availability.canReadHistory, position: scroll)
         } else if model.isLoadingHistory {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if !model.hasLoadedHistory {
@@ -120,6 +163,6 @@ struct NetworkChatView: View {
 
     private func send() {
         guard availability == .ready, model.sendDraft() else { return }
-        composerFocusToken += 1
+        sendFocusToken += 1
     }
 }

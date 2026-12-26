@@ -19,8 +19,9 @@ struct NetworkSettingsView: View {
     var body: some View {
         Form {
             statusSection
+            ApprovalNotificationSetting()
             connectionSection
-            credentialsSection
+            if settings.transport == .mqtt { credentialsSection }
         }
         .formStyle(.grouped)
         .task {
@@ -31,8 +32,23 @@ struct NetworkSettingsView: View {
     // MARK: - Connection
 
     private var connectionSection: some View {
-        Section("Broker") {
-            TextField("Broker Host", text: $settings.host)
+        Section("Connection") {
+            #if arch(arm64)
+            Picker("Transport", selection: $settings.transport) {
+                ForEach(NetworkTransportKind.allCases, id: \.self) { Text($0.name).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: settings.transport) { _, _ in persistAndApply() }
+            #endif
+
+            if settings.transport == .zenoh {
+                Label("Zenoh has no login. Anyone who can reach this router can read the Timelines.", systemImage: "exclamationmark.shield")
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Set the Node to MQTT with gnostic config broker set --transport mqtt.")
+                    .font(.callout).textSelection(.enabled)
+            }
+            TextField("\(settings.transport.endpoint.capitalized) Host", text: $settings.host)
                 .textFieldStyle(.roundedBorder)
                 .disableAutocorrection(true)
                 .onChange(of: settings.host) { _, _ in persistAndApply() }
@@ -45,7 +61,7 @@ struct NetworkSettingsView: View {
                     .textFieldStyle(.roundedBorder)
                     .multilineTextAlignment(.trailing)
                     .labelsHidden()
-                    .accessibilityLabel("Broker Port")
+                    .accessibilityLabel("\(settings.transport.endpoint.capitalized) Port")
                     .onChange(of: settings.port) { _, _ in persistAndApply() }
             }
 
@@ -68,7 +84,6 @@ struct NetworkSettingsView: View {
                 }
             }
         }
-        .disabled(!settings.isEnabled)
     }
 
     // MARK: - Credentials
@@ -110,7 +125,6 @@ struct NetworkSettingsView: View {
                     .foregroundStyle(.red)
             }
         }
-        .disabled(!settings.isEnabled)
     }
 
     // MARK: - Status
@@ -144,13 +158,13 @@ struct NetworkSettingsView: View {
                         .foregroundStyle(.red)
                         .textSelection(.enabled)
                 } else if session.needsReconnect {
-                    Text("Broker settings changed. Reconnect to apply them.")
+                    Text("Connection settings changed. Reconnect to apply them.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
             }
         } footer: {
-            Text("Yakamoz joins as a client: it discovers Runtimes, timelines, and workspaces on the broker and hosts nothing.")
+            Text("Yakamoz finds Runtimes, Timelines and Workspaces on the network.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

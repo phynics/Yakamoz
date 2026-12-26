@@ -81,6 +81,33 @@ actor FakeGnosticTransport: GnosticClientTransport {
         continuation?.yield(event)
     }
 
+    private var lists: [String: Result<[NetworkTimelineRef], GnosticTransportError>] = [:]
+    private(set) var listRequests: [NetworkProvenance] = []
+    private var listGate: CheckedContinuation<Void, Never>?
+    private var shouldGateList = false
+
+    func setList(_ result: Result<[NetworkTimelineRef], GnosticTransportError>, for provider: String) {
+        lists[provider] = result
+    }
+
+    func gateNextList() { shouldGateList = true }
+    func releaseList() {
+        listGate?.resume()
+        listGate = nil
+    }
+
+    @MainActor func setAmbiguousTimelineIDs(_: Set<UUID>) {}
+
+    func listTimelines(on node: NetworkProvenance) async throws -> [NetworkTimelineRef] {
+        listRequests.append(node)
+        let result = lists[node.providerID] ?? .success([])
+        if shouldGateList {
+            shouldGateList = false
+            await withCheckedContinuation { listGate = $0 }
+        }
+        return try result.get()
+    }
+
     // MARK: - Workspaces
 
     private var attachmentStatuses: [UUID: GnosticWorkspaceAttachment] = [:]

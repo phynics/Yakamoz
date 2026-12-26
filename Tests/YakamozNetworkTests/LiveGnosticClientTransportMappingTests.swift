@@ -23,14 +23,15 @@ struct LiveGnosticClientTransportMappingTests {
         workspace: NetworkWorkspaceDescriptor? = nil,
         effectiveStatus: GnosticWorkspaceEffectiveStatus? = nil,
         runtimeInstance: RuntimeInstanceSnapshot? = nil,
-        timeline: TimelineSnapshot? = nil
+        timeline: TimelineSnapshot? = nil,
+        provider: String? = nil
     ) -> NetworkCatalogEntry {
         NetworkCatalogEntry(
             objectID: objectID,
             objectType: objectType,
             protocolMajor: protocolMajor,
             isProtocolCompatible: isProtocolCompatible,
-            providerID: providerID,
+            providerID: provider ?? providerID,
             name: name,
             knownProperties: knownProperties,
             dynamicProperties: [:],
@@ -39,6 +40,60 @@ struct LiveGnosticClientTransportMappingTests {
             runtimeInstance: runtimeInstance,
             timeline: timeline
         )
+    }
+
+    @Test func `conflicting owners block every Timeline call before the wire`() async {
+        let transport = LiveGnosticClientTransport()
+        let id = UUID()
+        let address = NetworkTurnAddress(timelineID: id, clientTurnID: "turn")
+        transport.setAmbiguousTimelineIDs([id])
+        let error = NetworkCallError(reasonCode: "timelineAmbiguous")
+        await #expect(throws: error) { try await transport.history(timelineID: id, from: .newest) }
+        await #expect(throws: error) { try await transport.renameTimeline(id, to: "Other") }
+        await #expect(throws: error) { try await transport.runTurn(address, prompt: "private") }
+        await #expect(throws: error) { try await transport.turnUpdates(address) }
+        await #expect(throws: error) { try await transport.replayTurn(address, after: 0) }
+        await #expect(throws: error) { try await transport.cancelTurn(address) }
+        await #expect(throws: error) { try await transport.answerPermission("id", approved: true, in: address) }
+        await #expect(throws: error) { try await transport.attachWorkspace(workspaceID: UUID(), to: id, approved: true) }
+        await #expect(throws: error) { try await transport.detachWorkspace(workspaceID: UUID(), from: id) }
+        await #expect(throws: error) { try await transport.timelineDiagnostics(id) }
+        transport.setAmbiguousTimelineIDs([])
+        await #expect(throws: NetworkCallError(reasonCode: "notConnected")) { try await transport.history(timelineID: id, from: .newest) }
+    }
+
+    @Test func `permission replies find an unadvertised Timeline and refuse ambiguous ownership`() async throws {
+        let entries = [
+            entry(objectType: GnosticObjectType.runtimeInstance),
+            entry(objectType: GnosticObjectType.runtimeInstance, provider: "other")
+        ]
+        let id = UUID()
+        let owner = try await LiveGnosticClientTransport.permissionProvider(for: id, in: entries) {
+            $0 == "other"
+        }
+        #expect(owner == "other")
+        await #expect(throws: NetworkCallError(reasonCode: "timelineAmbiguous")) {
+            try await LiveGnosticClientTransport.permissionProvider(for: id, in: entries) { _ in true }
+        }
+        await #expect(throws: NetworkCallError(reasonCode: "timelineUnavailable")) {
+            try await LiveGnosticClientTransport.permissionProvider(for: id, in: entries) { _ in false }
+        }
+    }
+
+    @Test func `a listed Timeline gets the provider and Node of the Runtime`() {
+        let node = NetworkProvenance(providerID: providerID, nodeID: UUID())
+        let status = TimelineStatus(
+            timelineID: UUID(), title: "Older", attachedWorkspaceIDs: [UUID()],
+            isArchived: true, isPrivate: true, runtimeInstanceID: UUID()
+        )
+        let timeline = LiveGnosticClientTransport.map(status, on: node)
+        #expect(timeline.provenance == node)
+        #expect(timeline.key == NetworkObjectKey(objectID: status.timelineID, providerID: providerID))
+        #expect(timeline.title == "Older")
+        #expect(timeline.isArchived && timeline.isPrivate)
+        #expect(timeline.runtimeInstanceID == status.runtimeInstanceID)
+        #expect(timeline.attachedWorkspaceIDs == status.attachedWorkspaceIDs)
+        #expect(timeline.compatibility.isCompatible)
     }
 
     @Test("A Timeline advertisement maps its attachments")

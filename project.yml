@@ -36,12 +36,12 @@ settings:
 packages:
   # GnosticClient and GnosticProtocol provide the consumer session, typed clients, and
   # wire vocabulary (protocol major 3) that YakamozNetwork wraps behind its own protocol
-  # seam. They are Gnostic's only stable library products. Gnostic 0.5.0 is unreleased,
-  # so this is a revision pin until it ships (#42, ADR 0004). That commit declares its own
-  # exact PositronicKit version. Yakamoz uses no PositronicKit module and pins none.
+  # seam. Use the release candidate until the final 0.5.0 release (#42, ADR 0004).
+  # make generate clears this trait on Intel and backfills it on XcodeGen < 2.46.
   Gnostic:
     url: https://github.com/phynics/Gnostic.git
-    revision: b4c7aa533f24b8397414b3f1415d0a0d553522d0
+    exactVersion: "0.5.0-rc.1"
+    traits: [Zenoh]
   # ErrorKit provides `userFriendlyMessage` and the `Error` string-interpolation
   # used by YakamozNetwork's logging and session. Pinned to the
   # already-resolved 1.2.1 so resolution is a no-op; declared explicitly so the

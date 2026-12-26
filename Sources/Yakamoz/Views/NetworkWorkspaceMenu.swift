@@ -14,7 +14,17 @@ struct NetworkWorkspaceMenu: View {
     let session: NetworkClientSession
     let controller: NetworkWorkspaceController
 
-    @State private var pendingAttach: NetworkWorkspaceRef?
+    @Binding var pendingAttach: NetworkWorkspaceRef?
+
+    init(
+        timelineKey: NetworkObjectKey, session: NetworkClientSession, controller: NetworkWorkspaceController,
+        pendingAttach: Binding<NetworkWorkspaceRef?> = .constant(nil)
+    ) {
+        self.timelineKey = timelineKey
+        self.session = session
+        self.controller = controller
+        _pendingAttach = pendingAttach
+    }
 
     private var attachedIDs: [UUID] {
         guard case let .timeline(timeline)? = session.object(for: timelineKey) else { return [] }
@@ -23,41 +33,60 @@ struct NetworkWorkspaceMenu: View {
 
     private var isWorking: Bool { controller.isWorking(on: timelineKey.objectID) }
 
-    var body: some View {
-        let content = NetworkWorkspaceMenuContent(catalog: session.catalog, attachedIDs: attachedIDs)
-        Menu {
-            if content.attached.isEmpty, content.available.isEmpty {
-                Text("No network workspaces advertised")
-            }
-            if !content.attached.isEmpty {
-                Section("Attached") {
-                    ForEach(content.attached) { workspace in
-                        Menu(workspace.displayName) {
-                            if let trustLevel = workspace.workspace?.trustLevel {
-                                Text(trustLevel.displayName)
-                            } else {
-                                Text("Not on the network now")
-                                Text("ID \(workspace.id.uuidString.lowercased())")
-                            }
-                            Button("Detach", role: .destructive) {
-                                Task {
-                                    await controller.detach(
-                                        workspaceID: workspace.id, from: timelineKey.objectID,
-                                        name: workspace.workspace?.displayName
-                                    )
-                                }
+    var isDisabled: Bool {
+        isWorking || !session.state.isOnline || session.ambiguousTimelineIDs.contains(timelineKey.objectID)
+            || session.catalog.timelines[timelineKey]?.compatibility.isCompatible != true
+    }
+
+    private var content: NetworkWorkspaceMenuContent {
+        NetworkWorkspaceMenuContent(catalog: session.catalog, attachedIDs: attachedIDs)
+    }
+
+    /// Both menus present the same actions. The toolbar owns the confirmation
+    /// dialog so it can present in the window even after the menu bar closes.
+    @ViewBuilder
+    var items: some View {
+        if !session.catalog.isAdvertised(timelineKey) {
+            Text("Workspaces on other Nodes require this Timeline to be advertised.")
+        }
+        if content.attached.isEmpty, content.available.isEmpty {
+            Text("No network workspaces advertised")
+        }
+        if !content.attached.isEmpty {
+            Section("Attached") {
+                ForEach(content.attached) { workspace in
+                    Menu(workspace.displayName) {
+                        if let trustLevel = workspace.workspace?.trustLevel {
+                            Text(trustLevel.displayName)
+                        } else {
+                            Text("Not on the network now")
+                            Text("ID \(workspace.id.uuidString.lowercased())")
+                        }
+                        Button("Detach", role: .destructive) {
+                            Task {
+                                await controller.detach(
+                                    workspaceID: workspace.id, from: timelineKey.objectID,
+                                    name: workspace.workspace?.displayName
+                                )
                             }
                         }
                     }
                 }
             }
-            if !content.available.isEmpty {
-                Section("Available") {
-                    ForEach(content.available) { workspace in
-                        availableItem(workspace)
-                    }
+        }
+        if !content.available.isEmpty {
+            Section("Available") {
+                ForEach(content.available) { workspace in
+                    availableItem(workspace)
                 }
             }
+        }
+    }
+
+    var body: some View {
+        let content = content
+        Menu {
+            items
         } label: {
             if isWorking {
                 ProgressView()
@@ -67,7 +96,7 @@ struct NetworkWorkspaceMenu: View {
                     .labelStyle(.titleAndIcon)
             }
         }
-        .disabled(isWorking)
+        .disabled(isDisabled)
         .help(content.attached.isEmpty
             ? "Attach a network workspace to this timeline"
             : "\(content.attached.count) network workspace\(content.attached.count == 1 ? "" : "s") attached")

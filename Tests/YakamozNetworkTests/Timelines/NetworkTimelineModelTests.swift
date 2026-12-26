@@ -325,6 +325,64 @@ struct NetworkTimelineModelTests {
 
     private var answerCount: Int { transport.calls.count { $0 == .answer("1", approved: true) } }
 
+    @Test(arguments: [
+        (NetworkTurnPermission.Status.selected, "Approved: Run"),
+        (.denied, "Denied: Run"),
+        (.unavailable, "Ended without a decision: Run"),
+        (.connectionLost, "Connection lost before a decision: Run"),
+    ])
+    func `the final state from the Node replaces even a late answer`(
+        status: NetworkTurnPermission.Status, line: String
+    ) async throws {
+        let (id, request) = try await requestPermission(in: model)
+        await model.answer(request, in: id, approved: true)
+        #expect(model.isAnswerSent(request, in: id))
+        var result = request
+        result.status = status
+        transport.emit(.init(sequence: 2, permissions: [result]), for: id)
+        try await eventually("the decision") { model.turns[0].pendingPermissions.isEmpty }
+        #expect(!model.isAnswerSent(request, in: id))
+        #expect(model.turns[0].permissions.compactMap(\.decision) == [line])
+        transport.emit(.init(sequence: 3, outcome: .completed), for: id)
+        try await eventually("the end") { !model.isBusy }
+        #expect(model.turns[0].permissions == [result])
+    }
+
+    @Test(arguments: [true, false])
+    func `a transport return cannot hide a decision received during the call`(succeeds: Bool) async throws {
+        let (id, request) = try await requestPermission(in: model)
+        transport.holdsAnswer = true
+        if !succeeds { transport.answerResult = .failure(.init(reasonCode: "callTimedOut")) }
+        let answer = Task { await model.answer(request, in: id, approved: true) }
+        try await transport.wait(for: .answer(request.id, approved: true))
+        var result = request
+        result.status = .unavailable
+        transport.emit(.init(sequence: 2, permissions: [result]), for: id)
+        try await eventually("the decision") { model.turns[0].permissions == [result] }
+        transport.holdsAnswer = false
+        await answer.value
+        #expect(model.errorMessage == nil)
+        #expect(!model.isAnswerSent(request, in: id))
+        model.detach()
+    }
+
+    @Test func `losing a Turn withdraws its pending request until a new replay confirms it`() async throws {
+        let (id, request) = try await requestPermission(in: model)
+        transport.observeFailures = [.init(reasonCode: "providerOffline")]
+        transport.loseObservation(of: id)
+        try await eventually("the loss") { !model.isBusy }
+        #expect(model.turns[0].pendingPermissions.isEmpty)
+        await model.answer(request, in: id, approved: true)
+        #expect(answerCount == 0)
+        transport.holdsReplay = true
+        model.retry(id)
+        try await transport.wait(for: .replay(id, after: 1))
+        #expect(model.turns[0].pendingPermissions.isEmpty)
+        transport.holdsReplay = false
+        try await eventually("the renewed request") { model.turns[0].pendingPermissions == [request] }
+        model.detach()
+    }
+
     @Test func `a permission that is still pending after a new attach can be answered again`() async throws {
         let (turnID, permission) = try await requestPermission(in: model)
         #expect(!model.isAnswerSent(permission, in: turnID))
@@ -350,6 +408,29 @@ struct NetworkTimelineModelTests {
         try await eventually("the active buttons") { !model.isAnswerSent(permission, in: turnID) }
         await model.answer(permission, in: turnID, approved: true)
         #expect(answerCount == 2)
+        model.detach()
+    }
+
+    @Test func `replay cannot reopen a request while the answer is still being sent`() async throws {
+        let (id, request) = try await requestPermission(in: model)
+        transport.holdsAnswer = true
+        let first = Task { await model.answer(request, in: id, approved: true) }
+        try await transport.wait(for: .answer(request.id, approved: true))
+        // A live update from the new subscription can reach the model only after
+        // its initial replay and the callback that reopens unanswered requests.
+        transport.loseObservation(of: id)
+        try await transport.wait(for: .replay(id, after: 1))
+        transport.emit(.init(sequence: 2, text: .append("live")), for: id, isStored: false)
+        try await eventually("resumed delivery") { model.turns[0].segments == [.text("live")] }
+        #expect(model.isSendingAnswer(request, in: id))
+        #expect(!model.isAnswerSent(request, in: id))
+        let otherWindow = Task { await model.answer(request, in: id, approved: false) }
+        transport.holdsAnswer = false
+        await otherWindow.value
+        await first.value
+        #expect(!transport.calls.contains(.answer(request.id, approved: false)))
+        #expect(!model.isSendingAnswer(request, in: id))
+        #expect(model.isAnswerSent(request, in: id))
         model.detach()
     }
 

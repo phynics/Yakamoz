@@ -6,9 +6,9 @@ framing in [ADR 0002](0002-embed-gnosticcore-consumer-client.md). The rest of AD
 stands: Yakamoz embeds the public Gnostic client libraries and acts strictly as a consumer.
 
 The client targets Gnostic's 0.5 contract (protocol major 3), which replaces the Ascendant
-with Timelines, Runtime instances, Sessions, and Projects. Gnostic 0.5.0 is not released, so
-Yakamoz pins Gnostic commit `b4c7aa533f24b8397414b3f1415d0a0d553522d0` by revision. When 0.5.0
-ships, Yakamoz returns to an exact-version pin (#42).
+with Timelines, Runtime instances, Sessions, and Projects. The release of 0.5.0-rc.1
+ended the temporary revision pin. Yakamoz now requires that exact version until #42
+moves it to the final 0.5.0 release.
 
 ## Considered options
 
@@ -24,5 +24,9 @@ ships, Yakamoz returns to an exact-version pin (#42).
 Local chat was to stay until the client was proven against a real Node. The live tests now run
 against one, and [ADR 0005](0005-remove-local-chat.md) removes local chat.
 
-Commits after the pinned revision can change the API without notice. Moving the pin is
+Apple Silicon builds include the Zenoh C library statically and default to the same
+transport as new Nodes. MQTT remains available on both architectures. An old profile
+without a transport always means MQTT, including when its port is nonstandard.
+
+Newer releases can change the API. Moving the pin is
 deliberate work with its own issue, and it follows the same steps as the original bump.

@@ -22,6 +22,14 @@ die() { printf 'node-harness: %s\n' "$1" >&2; exit 1; }
 command -v node >/dev/null || die "node was not found; install Node.js 22 or later"
 command -v npm >/dev/null || die "npm was not found; install Node.js 22 or later"
 
+transport=${TRANSPORT:-mqtt}
+case "$transport" in
+    mqtt) ;;
+    zenoh) [[ -x "${ZENOHD:-}" ]] || die "Zenoh needs zenohd" ;;
+    *) die "TRANSPORT must be mqtt or zenoh" ;;
+esac
+
+# ConnectionLiveTests always exercise MQTT login and broker recovery.
 mosquitto=$(command -v mosquitto || true)
 if [[ -z "$mosquitto" ]] && command -v nix-build >/dev/null; then
     mosquitto="$(nix-build '<nixpkgs>' -A mosquitto --no-out-link | grep -v -- '-\(dev\|lib\|man\|doc\)$' | head -n 1)/bin/mosquitto"
@@ -40,10 +48,10 @@ cp "$gnostic"/Tests/Fixtures/ACPAgent/{agent.mjs,package.json,package-lock.json}
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 
 # A backend setting is always a string. A list or an object must be a string that holds JSON.
-python3 - "$run/config.json" "$run" "$work/agent/agent.mjs" "$port" <<'PY'
+python3 - "$run/config.json" "$run" "$work/agent/agent.mjs" "$port" "$transport" <<'PY'
 import json, sys
 
-path, run, agent, port = sys.argv[1:]
+path, run, agent, port, transport = sys.argv[1:]
 identifier = lambda suffix: f"00000000-0000-4000-8000-0000000000{suffix}"
 
 def runtime(suffix, name, timeline, **environment):
@@ -68,13 +76,16 @@ def timeline(suffix, title, runtime):
 
 json.dump({
     "schemaVersion": 2,
-    "broker": {"host": "127.0.0.1", "port": int(port), "namespace": "yakamoz-e2e"},
+    "broker": {"transport": transport, "host": "127.0.0.1", "port": int(port), "namespace": "yakamoz-e2e"},
     "node": {"id": identifier("a0"), "kind": "node", "approvalMode": "auto", "logLevel": "info"},
     "runtimeInstances": [
         runtime("a1", "Fixture Agent", "b1"),
         runtime("a3", "Asking Agent", "b3", GNOSTIC_ACP_FIXTURE_PERMISSION="1"),
     ],
-    "timelines": [timeline("b1", "Fixture Timeline", "a1"), timeline("b3", "Asking Timeline", "a3")],
+    # More than either transport advertises. Each overflow candidate asks for permission.
+    "timelines": [
+        timeline(f"{i:02x}", f"Older {i}", "a3") for i in range(1, 66)
+    ] + [timeline("b1", "Fixture Timeline", "a1"), timeline("b3", "Asking Timeline", "a3")],
     "workspaces": [{"id": identifier("c1"), "kind": "filesystem", "name": "Fixture files", "uri": f"{run}/workspace"}],
 }, open(path, "w"), indent=2)
 PY
@@ -83,7 +94,11 @@ pids=()
 trap 'kill "${pids[@]}" 2>/dev/null || true; wait 2>/dev/null || true' EXIT
 trap 'exit 130' INT TERM
 
-"$mosquitto" -p "$port" >"$run/broker.log" 2>&1 &
+if [[ "$transport" == zenoh ]]; then
+    "$ZENOHD" -l "tcp/127.0.0.1:$port" --no-multicast-scouting >"$run/broker.log" 2>&1 &
+else
+    "$mosquitto" -p "$port" >"$run/broker.log" 2>&1 &
+fi
 pids+=($!)
 GNOSTIC_STATE_HOME="$run/state" "$work/gnostic-build/debug/gnostic" serve --config "$run/config.json" >"$run/node.log" 2>&1 &
 node_pid=$!
@@ -97,6 +112,7 @@ for ((second = 0; ; second++)); do
 done
 printf 'node-harness: Node ready on port %s; logs in %s\n' "$port" "$run"
 
+export TEST_RUNNER_YAKAMOZ_E2E_TRANSPORT=$transport YAKAMOZ_E2E_TRANSPORT=$transport
 export YAKAMOZ_E2E_PORT=$port YAKAMOZ_E2E_MOSQUITTO=$mosquitto
 export YAKAMOZ_E2E_GNOSTIC="$work/gnostic-build/debug/gnostic" YAKAMOZ_E2E_CONFIG="$run/config.json"
 export TEST_RUNNER_YAKAMOZ_E2E_PORT=$port TEST_RUNNER_YAKAMOZ_E2E_MOSQUITTO=$mosquitto

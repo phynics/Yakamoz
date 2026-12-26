@@ -28,7 +28,6 @@ struct NetworkTimelineDialogsView: View {
     /// Called when a created Timeline is on the network.
     let onOpen: (NetworkObjectKey) -> Void
 
-    @Environment(\.uiCoordinator) private var coordinator
     @State private var errorMessage: String?
 
     var body: some View {
@@ -39,7 +38,6 @@ struct NetworkTimelineDialogsView: View {
                     onCreate: { dialogs.createdID = $0 }
                 )
             }
-            .onChange(of: coordinator.newTimelineToken) { dialogs.isCreating = true }
             .onChange(of: dialogs.createdID.flatMap(session.timeline(id:))?.key) { _, key in
                 guard let key else { return }
                 dialogs.createdID = nil
@@ -61,6 +59,8 @@ struct NetworkTimelineDialogsView: View {
         let title = dialogs.newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, title != timeline.title else { return }
         Task {
+            // The selected owner can leave while the rename alert is open.
+            guard session.canEditTimeline(timeline.key) else { return }
             do {
                 try await actions.renameTimeline(timeline.key.objectID, to: title)
             } catch {

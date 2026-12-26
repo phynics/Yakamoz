@@ -32,20 +32,32 @@ public final class NetworkWorkspaceController {
         self.transport = transport
     }
 
+    private var networkGeneration = 0
+
+    /// Forget permissions and errors from the old network, including late replies.
+    public func reset() {
+        networkGeneration += 1
+        attachments.removeAll()
+        effectiveStatuses.removeAll()
+        runningCalls.removeAll()
+        failures.removeAll()
+    }
+
     /// Refreshes attachment and effective status for the given workspaces.
     ///
     /// A status that cannot be fetched (offline, deadvertised) stays at its last
     /// value; the catalog's own presence/absence is the authority on deadvertisement.
     public func refreshStatuses(workspaceIDs: [UUID]) async {
+        let generation = networkGeneration
         for workspaceID in workspaceIDs {
             let attachment = try? await transport.workspaceAttachment(workspaceID: workspaceID)
             // A newer refresh replaced this one, and its answers are the ones to keep.
-            guard !Task.isCancelled else { return }
+            guard generation == networkGeneration, !Task.isCancelled else { return }
             if let attachment {
                 attachments[workspaceID] = attachment
             }
             let effective = try? await transport.workspaceEffectiveStatus(workspaceID: workspaceID)
-            guard !Task.isCancelled else { return }
+            guard generation == networkGeneration, !Task.isCancelled else { return }
             if let effective {
                 effectiveStatuses[workspaceID] = effective
             }
@@ -121,16 +133,20 @@ public final class NetworkWorkspaceController {
     private func perform(
         _ verb: String, _ name: String?, on timelineID: UUID, _ operation: @MainActor () async throws -> Void
     ) async -> Bool {
+        let generation = networkGeneration
         runningCalls[timelineID, default: 0] += 1
         failures[timelineID] = nil
         defer {
-            let others = runningCalls[timelineID, default: 1] - 1
-            runningCalls[timelineID] = others == 0 ? nil : others
+            if generation == networkGeneration {
+                let others = runningCalls[timelineID, default: 1] - 1
+                runningCalls[timelineID] = others == 0 ? nil : others
+            }
         }
         do {
             try await operation()
-            return true
+            return generation == networkGeneration
         } catch {
+            guard generation == networkGeneration else { return false }
             failures[timelineID] = NetworkWorkspaceFailure(
                 title: "Couldn't \(verb) \(name.map { "“\($0)”" } ?? "the Workspace")",
                 message: Log.userFriendlyErrorMessage(for: error)

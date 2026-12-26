@@ -42,7 +42,7 @@ struct NodeCrashLiveTests {
         let transport = LiveGnosticClientTransport()
         let session = NetworkClientSession(
             configuration: .init(
-                host: "127.0.0.1", port: HarnessNode.port ?? 0, namespace: namespace, identity: "crash", isEnabled: true
+                transport: HarnessNode.transport, host: "127.0.0.1", port: HarnessNode.port ?? 0, namespace: namespace, identity: "crash", isEnabled: true
             ),
             transport: transport
         )
@@ -63,10 +63,11 @@ struct NodeCrashLiveTests {
         node = try startNode()
 
         try await eventually("the end", limit: .seconds(60)) { !model.isBusy }
-        // The chat view does this when the Timeline is ready again.
+        // Zenoh keeps the old provider for about 45 s. While both advertise the same
+        // Timeline, Gnostic rejects a read as ambiguous. The chat refreshes on key change.
+        try await eventually("the new key", limit: .seconds(60)) { session.currentKey(for: key) != key }
         await model.refresh()
         #expect(model.turns.map(\.phase) == [.ended(.insertionUnknown)])
-        try await eventually("the new key", limit: .seconds(60)) { session.currentKey(for: key) != key }
 
         model.send("again")
         try await eventually("the second Turn", limit: .seconds(30)) { model.turns.last?.phase == .ended(.completed) }

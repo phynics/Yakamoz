@@ -25,6 +25,18 @@ public final class FixtureNetworkTransport: GnosticClientTransport, NetworkTurnT
     public func disconnect() async {}
     public func discover() async throws {}
 
+    public var failsTimelineList = false
+
+    public func setAmbiguousTimelineIDs(_: Set<UUID>) {}
+
+    public func listTimelines(on node: NetworkProvenance) async throws -> [NetworkTimelineRef] {
+        if failsTimelineList { throw NetworkCallError(reasonCode: "invalidResponse") }
+        return objects.compactMap {
+            guard case let .timeline(timeline) = $0, timeline.key.providerID == node.providerID else { return nil }
+            return timeline
+        }
+    }
+
     public func events() async -> AsyncStream<GnosticTransportEvent> {
         let (stream, continuation) = AsyncStream<GnosticTransportEvent>.makeStream()
         for object in objects { continuation.yield(.discovered(object)) }

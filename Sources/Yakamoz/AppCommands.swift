@@ -1,62 +1,111 @@
 import SwiftUI
 import YakamozNetwork
 
-/// App-wide UI intents raised by the macOS menu bar / keyboard shortcuts.
-///
-/// SwiftUI `.commands` live in the `Scene` and cannot reach into a specific view's
-/// `@State`, so they publish coarse intents here instead. Views observe the matching
-/// signal (a monotonically bumped token, so repeated presses re-fire) and act on it.
-@MainActor
-@Observable
-final class UICoordinator {
-    /// Bumped by Command-N. `NetworkTimelineDialogsView` observes it to open the sheet for a new Timeline.
-    private(set) var newTimelineToken = 0
-    /// Bumped by Command-I. `NetworkChatView` observes it to toggle the inspector.
-    private(set) var toggleInspectorToken = 0
+/// Each request opens a fresh window, even for a Timeline already on screen.
+/// Only the request identity participates in macOS window restoration.
+struct TimelineWindow: Hashable, Codable {
+    var id = UUID()
+    var key: NetworkObjectKey?
 
-    func requestNewTimeline() {
-        newTimelineToken += 1
-    }
-
-    func requestToggleInspector() {
-        toggleInspectorToken += 1
-    }
-
-    /// `nonisolated` so the environment-key default (read by SwiftUI off the main actor in
-    /// theory) can construct one without a main-actor hop. The stored token properties are
-    /// trivially `Sendable`, so a freshly-built instance is safe to hand to the main actor.
-    nonisolated init() {}
+    private enum CodingKeys: CodingKey { case id }
 }
 
-private struct UICoordinatorKey: EnvironmentKey {
-    /// Shared fallback used only when a view renders outside the app's injected coordinator
-    /// (e.g. a snapshot scene). The real one is injected by `YakamozApp`.
-    static let defaultValue = UICoordinator()
+/// The key window supplies the dialog presenter and navigation action. An
+/// Attention page can keep a transcript mounted without exposing its commands.
+struct WindowCommands: FocusedValueKey {
+    typealias Value = Self
+    let dialogs: NetworkTimelineDialogs
+    let selectedTimeline: NetworkObjectKey?
+    let showAttention: @MainActor () -> Void
 }
 
-extension EnvironmentValues {
-    var uiCoordinator: UICoordinator {
-        get { self[UICoordinatorKey.self] }
-        set { self[UICoordinatorKey.self] = newValue }
+struct TimelineCommands: FocusedValueKey {
+    typealias Value = Self
+    let key: NetworkObjectKey
+    let toggleInspector: @MainActor () -> Void
+    let focusComposer: (@MainActor () -> Void)?
+    let stop: (@MainActor () -> Void)?
+    let workspaceMenu: NetworkWorkspaceMenu?
+}
+
+extension FocusedValues {
+    var windowCommands: WindowCommands? {
+        get { self[WindowCommands.self] }
+        set { self[WindowCommands.self] = newValue }
+    }
+
+    var timelineCommands: TimelineCommands? {
+        get { self[TimelineCommands.self] }
+        set { self[TimelineCommands.self] = newValue }
     }
 }
 
-/// Menu-bar commands wired to `UICoordinator`. Added to the `WindowGroup` via `.commands`.
 struct YakamozCommands: Commands {
-    let coordinator: UICoordinator
     let session: NetworkClientSession
+    let timelines: NetworkTimelineStore
+
+    @Environment(\.openWindow) private var openWindow
+    @FocusedValue(\.windowCommands) private var window
+    @FocusedValue(\.timelineCommands) private var chat
+
+    private var active: TimelineCommands? {
+        guard let chat, window?.selectedTimeline == chat.key else { return nil }
+        return chat
+    }
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Timeline") { coordinator.requestNewTimeline() }
-                .keyboardShortcut("n", modifiers: .command)
-                // The same condition as for the plus button in the sidebar.
-                .disabled(!session.state.isOnline || session.usableRuntimes.isEmpty)
+            Button("New Timeline…") { window?.dialogs.isCreating = true }
+                .keyboardShortcut("n")
+                .disabled(window == nil || !session.canCreateTimeline)
+            Button("New Window") { openWindow(value: TimelineWindow(key: nil)) }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
         }
 
-        CommandMenu("Inspector") {
-            Button("Toggle Inspector") { coordinator.requestToggleInspector() }
-                .keyboardShortcut("i", modifiers: .command)
+        CommandGroup(after: .sidebar) {
+            Button("Attention") { window?.showAttention() }
+                .keyboardShortcut("1")
+                .disabled(window == nil)
+            Button("Toggle Inspector") { active?.toggleInspector() }
+                .keyboardShortcut("i")
+                .disabled(active == nil)
+        }
+
+        CommandMenu("Timeline") {
+            Button("Focus Composer") { active?.focusComposer?() }
+                .keyboardShortcut("l")
+                .disabled(active?.focusComposer == nil)
+            Button("Stop Turn") { active?.stop?() }
+                .keyboardShortcut(".")
+                .disabled(active?.stop == nil)
+            Divider()
+            Button("Rename…") {
+                if let key = active?.key, let timeline = session.catalog.timelines[key] {
+                    window?.dialogs.rename(timeline)
+                }
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+            .disabled(active.map { !session.canEditTimeline($0.key) } ?? true)
+            Button("Close Timeline") {
+                guard let key = active?.key else { return }
+                session.closeSession(key)
+                timelines.close(key.objectID)
+            }
+            .disabled(active.map { session.openSessions[$0.key] == nil } ?? true)
+            Divider()
+            Menu("Workspaces") {
+                if let menu = active?.workspaceMenu { menu.items }
+            }
+            .disabled(active?.workspaceMenu?.isDisabled ?? true)
+        }
+
+        CommandMenu("Network") {
+            Button("Refresh") { Task { await session.forceRefresh() } }
+                .keyboardShortcut("r")
+                .disabled(!session.state.isOnline)
+            Button("Reconnect") { Task { await session.reconnect() } }
+                .keyboardShortcut("r", modifiers: [.command, .option])
+                .disabled(!session.canReconnect)
         }
     }
 }

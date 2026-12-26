@@ -45,6 +45,25 @@ struct NetworkWorkspaceControllerTests {
         #expect(!controller.canAttach(workspaceID: workspaceID))
     }
 
+    @Test func `switching networks discards pending and cached Workspace statuses`() async {
+        let transport = FakeGnosticTransport()
+        let controller = NetworkWorkspaceController(transport: transport)
+        let id = UUID()
+        await transport.setAttachment(.available(providerID: "previous", uri: "file:///old"), for: id)
+        await transport.setEffectiveStatus(.available, for: id)
+        await controller.refreshStatuses(workspaceIDs: [id])
+        #expect(controller.canAttach(workspaceID: id))
+        await transport.gateNextStatus()
+        let stale = Task { await controller.refreshStatuses(workspaceIDs: [id]) }
+        while await !transport.isStatusWaiting { await Task.yield() }
+        controller.reset()
+        await transport.releaseStatus()
+        await stale.value
+        #expect(!controller.canAttach(workspaceID: id))
+        #expect(controller.attachments.isEmpty)
+        #expect(controller.effectiveStatuses.isEmpty)
+    }
+
     @Test("Only a uniquely advertised workspace is attachable")
     func ambiguousAndMalformedAreNotAttachable() async {
         let transport = FakeGnosticTransport()

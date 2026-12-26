@@ -1,7 +1,7 @@
 # Yakamoz
 
 A native macOS client for [Gnostic](https://github.com/phynics/Gnostic) networks. Yakamoz finds
-the Nodes on a broker, shows their Timelines, and runs Turns on them: with streamed answers,
+the Nodes on a Gnostic network, shows their Timelines, and runs Turns on them: with streamed answers,
 history, permission requests, and cancellation. It hosts nothing
 ([ADR 0004](docs/adr/0004-yakamoz-is-a-gnostic-client.md)).
 
@@ -16,7 +16,10 @@ Yakamoz is a dev app, not a shipping product. Work is tracked as
   project builds with `SWIFT_VERSION = 6.0` and `SWIFT_STRICT_CONCURRENCY = complete`).
 - **[XcodeGen](https://github.com/yonaskolb/XcodeGen)** (`brew install xcodegen`) — the
   `.xcodeproj` is generated from [`project.yml`](project.yml) and is not the source of truth.
-- To run a Turn: a Gnostic Node on an MQTT broker.
+- A Gnostic Node and its Zenoh router (Apple Silicon) or MQTT broker.
+- On Apple Silicon the Makefile fetches the official Zenoh C SDK 1.10.0 into
+  `.build/zenoh`, verifies its SHA-256 digest and links it statically. No system installation
+  is required. Intel builds support MQTT only.
 
 This repository is a **source release**, not a signed or notarized binary distribution. It does
 not include Apple signing certificates, provisioning profiles, notarization credentials, or
@@ -42,7 +45,8 @@ make check        # import rules that the compiler cannot check (no build)
 make test-network # the same tests without a build of the app
 make snapshots    # PNG files of the UI scenes into .build/snapshots
 make run          # run the app with private data and settings
-make e2e          # opt-in: live tests against a private broker and a real Gnostic Node
+make e2e          # live tests against a private MQTT broker and a real Gnostic Node
+make e2e TRANSPORT=zenoh  # private Zenoh router, same Node and tests on Apple Silicon
 
 # Run a single suite:
 make test TEST_FILTER=NetworkTurnRunnerTests
@@ -69,14 +73,24 @@ harness.
 
 ## Using Yakamoz
 
-**Connect.** Open **Settings** (⌘,) and turn on **Connect to a Gnostic network**, because
-the fields are locked while it is off. Enter the host, the port, and the namespace of the broker,
-and press **Reconnect**. Yakamoz needs no LLM provider: each Runtime has its own.
-Yakamoz speaks only MQTT. Newer Gnostic versions use Zenoh unless you change that, so set each Node
-to MQTT: `gnostic config broker set --transport mqtt`.
+**Connect.** Open **Settings** (⌘,), enter the host, port and namespace, then turn on
+**Connect to a Gnostic network**. Use **Reconnect** to apply changes to a live connection.
+New installations on Apple Silicon use Zenoh (port 7447), the default for Gnostic 0.5 Nodes.
+**Anyone who can reach this Zenoh router can read the Timelines.** Use a trusted network.
+Yakamoz sends no username or password to Zenoh.
 
-**Sidebar.** The Network section lists the Timelines of all Nodes with the name of their Runtime,
-and then the Runtimes and the Network workspaces. The plus button creates a Timeline on a Runtime
+Existing MQTT profiles keep their settings. To use MQTT (port 1883), run
+`gnostic config broker set --transport mqtt` on the Node and select MQTT in Yakamoz.
+
+**Attention.** Press ⌘1 to review pending approvals, failed Turns and work in progress
+across Timelines opened since launch. The toolbar and Dock show the pending count.
+Enable notifications in Settings to hear about requests while another app is active.
+Notifications name the Timeline and Runtime. Open the Timeline to review the request.
+A Node can omit details of the action. A sent answer is provisional until the Node
+reports its decision. Decisions remain visible during this session.
+
+**Sidebar.** Yakamoz combines Node lists with live advertisements to show older Timelines too.
+If a list fails, refresh with ⌘R. Each row shows the Runtime and current activity. The plus button creates a Timeline on a Runtime
 that you choose, in a scratch folder or in a project folder that the Node's operator allows. When
 the Node's answer is lost, the Timeline may exist all the same, and the sheet says so. The context
 menu of a Timeline renames it, or closes it in this app.
@@ -95,23 +109,38 @@ remote Runtime could otherwise make this Mac send data to any server.
 **Workspaces.** The Workspaces menu of a Timeline attaches a Network workspace, or detaches it. The
 Runtime can then use its tools during Turns on this Timeline.
 
-**Inspector.** ⌘I shows what the Node says about the Timeline, and the raw events of the broker.
+**Inspector.** ⌘I shows what the Node says about the Timeline, and the raw network events.
 The network can drop events, so the list can have gaps.
 
 **Limits.** One Turn runs at a time on a Timeline. The Node limits the length of a message. History
 holds messages and outcomes, but no tools, plans, or thoughts. No operation deletes a remote
 Timeline.
 
-| Shortcut | Action                      |
-| -------- | --------------------------- |
-| ⌘N       | New Timeline                |
-| ⌘I       | Toggle the inspector        |
-| ↩        | Send (⇧↩ inserts a newline) |
+Use **Open in New Window** on a Timeline to keep it visible while you work on another.
+**Window → Merge All Windows** combines them into macOS tabs. Timeline commands act on the
+front window. Closing a Timeline removes it from every window that shares it.
+
+| Shortcut | Action |
+| --- | --- |
+| ⌘N | New Timeline |
+| ⇧⌘N | New Window |
+| ⌘1 | Attention |
+| ⌘I | Toggle the inspector |
+| ⌘L | Focus the composer |
+| ⌘. | Stop the running Turn |
+| ⇧⌘R | Rename the Timeline |
+| ⌘R | Refresh discovery and Timeline lists |
+| ⌥⌘R | Reconnect to apply settings or retry a failed connection |
+| ⌘, | Settings |
+| ↑ / ↓ | Move through the sidebar |
+| ↩ | In the sidebar, focus the composer. In the composer, send. |
+| ⇧↩ | Insert a newline |
 
 ## Where data is stored
 
-Timelines and their history stay on their Node. Yakamoz stores only the broker settings, in its
-`UserDefaults`, and the broker password.
+Timelines and their history stay on their Node. Yakamoz stores connection and notification
+preferences in `UserDefaults` and the MQTT password in a separate suite. If you opt in,
+macOS can retain notification text including Timeline and Runtime names.
 
 **⚠️ The password is stored in plain text**, in
 `~/Library/Preferences/me.atkn.Yakamoz.secrets.plist`. Any process that runs as the user can read
@@ -134,8 +163,8 @@ not open or delete its files; the ADR lists them.
 `make check` enforces the rules for Gnostic and PositronicKit imports under `Sources`. It does not
 read `Tests`.
 
-**Pin:** Yakamoz pins Gnostic commit `b4c7aa533f24b8397414b3f1415d0a0d553522d0` (protocol major 3),
-because Gnostic 0.5.0 is unreleased (ADR 0004, #42). Run the same Gnostic version on every
+**Pin:** Yakamoz pins Gnostic 0.5.0-rc.1 (protocol major 3, ADR 0004, #42).
+Run the same Gnostic version on every
 participant of a network. Objects from any other protocol major stay listed, marked incompatible,
 with the reason shown.
 

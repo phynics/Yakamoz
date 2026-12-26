@@ -1,6 +1,25 @@
 .PHONY: generate build test test-network check e2e snapshots run verify
 
 SHELL := /bin/bash
+.DEFAULT_GOAL := generate
+# Xcode needs an explicit package trait. The Node in the live tests also
+# needs zenohc.pc for SwiftPM. Axoloty qualifies only Apple Silicon.
+export TRANSPORT ?= mqtt
+ifeq ($(shell uname -m),arm64)
+GNOSTIC_TRAITS := Zenoh
+export PKG_CONFIG_PATH := $(CURDIR)/.build/zenoh/zenoh-c/lib/pkgconfig
+export ZENOHD := $(CURDIR)/.build/zenoh/zenoh/zenohd
+build test verify e2e: .build/zenoh/zenoh-c/lib/pkgconfig/zenohc.pc
+.build/zenoh/zenoh-c/lib/pkgconfig/zenohc.pc: Scripts/prepare-zenoh.sh
+	@$< zenoh-c
+ifeq ($(TRANSPORT),zenoh)
+e2e: .build/zenoh/zenoh/zenohd
+.build/zenoh/zenoh/zenohd: Scripts/prepare-zenoh.sh
+	@$< zenoh
+endif
+else ifeq ($(TRANSPORT),zenoh)
+$(error Zenoh needs an Apple Silicon Mac)
+endif
 # Disable SwiftPM macro prebuilts to avoid incompatible SwiftSyntax prebuilt modules
 # on Xcode 27 / Swift 6.4 toolchains.
 export SWIFTPM_ENABLE_MACROS_PREBUILTS := NO
@@ -34,6 +53,9 @@ COUNT_TESTS = awk '\
 
 generate:
 	'$(XCODEGEN)' generate
+	@# XcodeGen < 2.46 ignores traits. Also force an empty set on Intel, even
+	@# when a global zenohc.pc would enable Gnostic's default trait.
+	@perl -0777 -pi -e 's!(repositoryURL = "[^"]*/Gnostic\.git";\s*requirement = \{[^}]*\};)(?:\s*traits = \([^)]*\);)?!$$1\n\t\t\ttraits = ($(GNOSTIC_TRAITS));! or die "Missing Gnostic reference\n"' '$(PBXPROJ)'
 	@# Fail fast if the Debug pins are missing: xcodebuild would silently build "Debug"
 	@# with -O and no DEBUG, stripping assert/assertionFailure (issue #35).
 	@grep -q 'SWIFT_OPTIMIZATION_LEVEL = "-Onone";' '$(PBXPROJ)' \

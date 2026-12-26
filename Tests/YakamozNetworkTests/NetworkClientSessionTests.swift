@@ -151,6 +151,177 @@ struct NetworkClientSessionTests {
         try await eventually("the reconnect") { session.state == .online }
     }
 
+    @Test func `listing fills gaps without replacing newer advertisements or duplicating a Node`() async throws {
+        let transport = FakeGnosticTransport()
+        let session = makeSession(transport: transport)
+        let runtime = TestEntities.runtime(key: TestEntities.key(UUID()), name: "Agent", nodeID: UUID())
+        let old = TestEntities.timeline(key: TestEntities.key(UUID()), title: "Older", runtimeInstanceID: runtime.id.objectID)
+        let recent = TestEntities.timeline(key: TestEntities.key(UUID()), title: "Recent")
+        await transport.setList(.success([old, recent]), for: runtime.key.providerID)
+        await session.start()
+        await transport.emit(.discovered(.timeline(TestEntities.timeline(key: recent.key, title: "New title"))))
+        await transport.emit(.discovered(.runtime(runtime)))
+        await transport.emit(.discovered(.runtime(TestEntities.runtime(key: TestEntities.key(UUID()), name: "Other"))))
+        try await eventually("both Timelines and Runtimes") {
+            session.catalog.timelines.count == 2 && session.catalog.runtimes.count == 2
+        }
+        #expect(await transport.listRequests == [runtime.provenance])
+        #expect(session.catalog.timelines[recent.key]?.title == "New title")
+        #expect(session.catalog.isAdvertised(recent.key))
+        #expect(!session.catalog.isAdvertised(old.key))
+        session.openSession(old.key)
+        await session.ingest(.discovered(.timeline(old)))
+        #expect(session.catalog.isAdvertised(old.key))
+        #expect(session.catalog.timelines.count == 2)
+        await session.ingest(.deadvertised(old.key))
+        #expect(!session.catalog.isAdvertised(old.key))
+        #expect(session.isLive(old.key))
+        await session.ingest(.providerEvicted(providerID: old.key.providerID))
+        #expect(!session.isLive(old.key))
+        #expect(session.object(for: old.key) == .timeline(old))
+    }
+
+    @Test func `a listed and an advertised Timeline on different Nodes cannot share history or actions`() async throws {
+        let transport = FakeGnosticTransport()
+        let turns = ScriptedTurnTransport()
+        let store = NetworkTimelineStore(transport: turns)
+        let session = NetworkClientSession(
+            configuration: makeConfiguration(), transport: transport, onTimelineConflict: store.close
+        )
+        let id = UUID()
+        let first = TestEntities.runtime(key: TestEntities.key(UUID(), provider: "first"), name: "A", nodeID: UUID())
+        let second = TestEntities.runtime(key: TestEntities.key(UUID(), provider: "second"), name: "B", nodeID: UUID())
+        let a = TestEntities.timeline(key: TestEntities.key(id, provider: "first"), title: "A", runtimeInstanceID: first.key.objectID)
+        let b = TestEntities.timeline(key: TestEntities.key(id, provider: "second"), title: "B", runtimeInstanceID: second.key.objectID)
+        await transport.setList(.success([a]), for: "first")
+        await session.start()
+        await transport.emit(.discovered(.runtime(second)))
+        await transport.emit(.discovered(.timeline(b)))
+        try await eventually("one advertised Timeline") { session.canEditTimeline(b.key) }
+        let model = store.model(for: id)
+        model.draft = "For B only"
+        await transport.emit(.discovered(.runtime(first)))
+        try await eventually("a second Node with the same Timeline ID") { session.isLive(a.key) }
+        let content = NetworkSidebarContent(catalog: session.catalog)
+        #expect(content.timelines.count == 2)
+        #expect(content.timelines.allSatisfy { $0.isAmbiguous })
+        #expect(!session.canEditTimeline(a.key))
+        #expect(!session.canEditTimeline(b.key))
+        #expect(!model.sendDraft())
+        #expect(store.model(for: id) !== model)
+
+        // Even a store with an existing request cannot label it as either Node's.
+        let other = NetworkTimelineStore(transport: turns)
+        let pending = other.model(for: id)
+        defer { other.close(id) }
+        pending.send("hi")
+        let turn = try #require(pending.turns.last?.id)
+        try await turns.wait(for: .run(turn, prompt: "hi"))
+        let request = NetworkTurnPermission(id: "a", toolCallID: "b", title: "Read", status: .pending)
+        turns.emit(.init(sequence: 1, permissions: [request]), for: turn)
+        try await eventually("a pending approval") { pending.turns.last?.pendingPermissions == [request] }
+        #expect(other.attention(in: content).approvals.isEmpty)
+        await session.ingest(.providerEvicted(providerID: "second"))
+        #expect(session.canEditTimeline(a.key))
+        #expect(session.catalog.ambiguousTimelineIDs.isEmpty)
+        #expect(store.model(for: id).draft.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func providerReplacementChecksStableOwner(sameNode: Bool) async throws {
+        let transport = FakeGnosticTransport()
+        let store = NetworkTimelineStore(transport: ScriptedTurnTransport())
+        let session = NetworkClientSession(
+            configuration: makeConfiguration(), transport: transport, onTimelineConflict: store.close
+        )
+        let id = UUID(), owner = UUID()
+        let first = TestEntities.runtime(key: TestEntities.key(UUID(), provider: "first"), name: "A", nodeID: owner)
+        let next = TestEntities.runtime(
+            key: TestEntities.key(UUID(), provider: "next"), name: "B", nodeID: sameNode ? owner : UUID()
+        )
+        let a = TestEntities.timeline(key: TestEntities.key(id, provider: "first"), title: "A", runtimeInstanceID: first.key.objectID)
+        let b = TestEntities.timeline(key: TestEntities.key(id, provider: "next"), title: "B", runtimeInstanceID: next.key.objectID)
+        await transport.setList(.success([b]), for: "next")
+        await session.start()
+        await session.ingest(.discovered(.runtime(first)))
+        await session.ingest(.discovered(.timeline(a)))
+        session.openSession(a.key)
+        let original = store.model(for: id)
+        original.draft = "Private to A"
+        await session.ingest(.providerEvicted(providerID: "first"))
+        await session.ingest(.discovered(.runtime(next)))
+        try await eventually("replacement list") { session.isLive(b.key) }
+        if sameNode {
+            #expect(store.model(for: id) === original)
+            #expect(session.currentKey(for: a.key) == b.key)
+        } else {
+            #expect(store.model(for: id) !== original)
+            #expect(store.model(for: id).draft.isEmpty)
+            #expect(session.openSessions.isEmpty)
+            #expect(session.closedKeys == [a.key])
+            #expect(!original.sendDraft())
+        }
+        await session.stop()
+    }
+
+    @Test func `a restarting Node with a new provider ID still owns its Timeline`() {
+        var catalog = NetworkCatalogState()
+        let nodeID = UUID(), id = UUID()
+        for provider in ["before", "after"] {
+            let runtime = TestEntities.runtime(key: TestEntities.key(UUID(), provider: provider), name: "A", nodeID: nodeID)
+            catalog.insert(.runtime(runtime))
+            catalog.insert(.timeline(TestEntities.timeline(
+                key: TestEntities.key(id, provider: provider), title: "Shared", runtimeInstanceID: runtime.key.objectID
+            )))
+        }
+        #expect(catalog.ambiguousTimelineIDs.isEmpty)
+    }
+
+    @Test func `a failed refresh warns and retains the last list until the Node answers`() async throws {
+        let transport = FakeGnosticTransport()
+        let session = makeSession(transport: transport)
+        let runtime = TestEntities.runtime(key: TestEntities.key(UUID()), name: "Agent")
+        let old = TestEntities.timeline(key: TestEntities.key(UUID()), title: "Older")
+        await transport.setList(.success([old]), for: runtime.key.providerID)
+        await session.start()
+        await transport.emit(.discovered(.runtime(runtime)))
+        try await eventually("the list") { session.isLive(old.key) }
+        session.openSession(old.key)
+        await transport.setList(.failure(.notConnected), for: runtime.key.providerID)
+        await session.forceRefresh()
+        try await eventually("the warning") { session.hasIncompleteTimelineList }
+        #expect(session.isLive(old.key))
+        await transport.setList(.success([]), for: runtime.key.providerID)
+        await session.forceRefresh()
+        try await eventually("the next complete list") { !session.hasIncompleteTimelineList }
+        #expect(!session.isLive(old.key))
+        #expect(session.object(for: old.key) == .timeline(old))
+    }
+
+    @Test func `an evicted provider cannot overwrite the list after returning`() async throws {
+        let transport = FakeGnosticTransport()
+        let session = makeSession(transport: transport)
+        let runtime = TestEntities.runtime(key: TestEntities.key(UUID()), name: "Agent")
+        let old = TestEntities.timeline(key: TestEntities.key(UUID()), title: "Older")
+        let new = TestEntities.timeline(key: TestEntities.key(UUID()), title: "New")
+        await transport.setList(.success([old]), for: runtime.key.providerID)
+        await transport.gateNextList()
+        await session.start()
+        await transport.emit(.discovered(.runtime(runtime)))
+        let deadline = ContinuousClock.now + .seconds(5)
+        while await transport.listRequests.isEmpty, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(await transport.listRequests.count == 1)
+        await transport.emit(.providerEvicted(providerID: runtime.key.providerID))
+        await transport.setList(.success([new]), for: runtime.key.providerID)
+        await transport.emit(.discovered(.runtime(runtime)))
+        try await eventually("the new list") { session.isLive(new.key) }
+        await transport.releaseList()
+        await Task.yield()
+        #expect(session.catalog.sortedTimelines == [new])
+    }
+
     @Test("A restarted session observes events again", .timeLimit(.minutes(1)))
     func restartObservesAgain() async throws {
         let transport = FakeGnosticTransport()
@@ -336,7 +507,7 @@ struct NetworkClientSessionTests {
         session.openSession(key)
         #expect(session.isLive(key))
 
-        await session.ingest(.deadvertised(key))
+        await session.ingest(.providerEvicted(providerID: key.providerID))
 
         #expect(!session.isLive(key))
         #expect(session.object(for: key)?.sortName == "T")
@@ -456,6 +627,28 @@ struct NetworkClientSessionTests {
         #expect(connects == 1)
     }
 
+    @Test func `commands follow the connection and the Timeline's own Runtime`() async throws {
+        let transport = FakeGnosticTransport()
+        let session = makeSession(transport: transport)
+        let runtime = TestEntities.runtime(key: TestEntities.key(UUID()), name: "Agent")
+        let timeline = TestEntities.timeline(key: TestEntities.key(UUID()), title: "A", runtimeInstanceID: runtime.id.objectID)
+        #expect(!session.canCreateTimeline)
+        #expect(!session.canReconnect)
+        await session.start()
+        await transport.emit(.discovered(.timeline(timeline)))
+        try await eventually("the Timeline") { session.isLive(timeline.key) }
+        #expect(!session.canCreateTimeline)
+        #expect(!session.canEditTimeline(timeline.key))
+        await transport.emit(.discovered(.runtime(runtime)))
+        try await eventually("the Runtime") { session.canCreateTimeline }
+        #expect(session.canEditTimeline(timeline.key))
+        await session.update(configuration: makeConfiguration(host: "other"))
+        #expect(session.canReconnect)
+        await session.ingest(.providerEvicted(providerID: runtime.key.providerID))
+        #expect(!session.canCreateTimeline)
+        #expect(!session.canEditTimeline(timeline.key))
+    }
+
     @Test("Only a live, compatible Runtime can get a new Timeline")
     func usableRuntimes() async {
         let transport = FakeGnosticTransport()
@@ -474,7 +667,7 @@ struct NetworkClientSessionTests {
         await session.ingest(.discovered(.timeline(TestEntities.timeline(key: key, title: "Draft"))))
         session.openSession(key)
         await session.ingest(.discovered(.timeline(TestEntities.timeline(key: key, title: "Release plan"))))
-        await session.ingest(.deadvertised(key))
+        await session.ingest(.providerEvicted(providerID: key.providerID))
         #expect(session.object(for: key)?.sortName == "Release plan")
     }
 
@@ -550,6 +743,53 @@ struct NetworkClientSessionTests {
         #expect(await openObjects { $0.host = "10.0.0.2" } == 0)
         #expect(await openObjects { $0.port = 1884 } == 0)
         #expect(await openObjects { $0.namespace = "team" } == 0)
+    }
+
+    @Test func `changing transport clears shared Timeline state even at the same address`() async throws {
+        let transport = FakeGnosticTransport()
+        let turns = ScriptedTurnTransport()
+        let store = NetworkTimelineStore(transport: turns)
+        let session = NetworkClientSession(
+            configuration: makeConfiguration(), transport: transport, onNetworkChange: store.reset
+        )
+        await session.start()
+        let key = TestEntities.key(UUID())
+        let timeline = TestEntities.timeline(key: key, title: "Private")
+        await transport.emit(.discovered(.timeline(timeline)))
+        try await eventually("the original Timeline") { session.isLive(key) }
+        session.openSession(key)
+        let old = store.model(for: key.objectID)
+        old.draft = "private draft"
+        old.send("hi")
+        let turn = try #require(old.turns.last?.id)
+        try await turns.wait(for: .run(turn, prompt: "hi"))
+        let request = NetworkTurnPermission(id: "one", toolCallID: "tool", title: "Read", status: .pending)
+        turns.emit(.init(sequence: 1, permissions: [request]), for: turn)
+        try await eventually("the request") { old.turns.last?.pendingPermissions == [request] }
+
+        await session.reconnect()
+        #expect(store.model(for: key.objectID) === old)
+        #expect(session.closedKeys.isEmpty)
+        var other = makeConfiguration()
+        other.transport = .zenoh
+        await session.update(configuration: other)
+        #expect(store.model(for: key.objectID) === old)
+        await session.reconnect()
+        await transport.emit(.discovered(.timeline(timeline)))
+        try await eventually("the same ID on another network") { session.isLive(key) }
+        #expect(session.closedKeys == [key])
+        #expect(session.openSessions.isEmpty)
+        let replacement = store.model(for: key.objectID)
+        #expect(replacement !== old)
+        #expect(replacement.draft.isEmpty)
+        #expect(replacement.turns.isEmpty)
+        #expect(store.attention(in: NetworkSidebarContent(catalog: session.catalog)).approvals.isEmpty)
+        // An action that still holds the old model must not send anything to the new Node.
+        #expect(!old.sendDraft())
+        await old.answer(request, in: turn, approved: true)
+        await old.cancel(turn)
+        #expect(!turns.calls.contains(.answer(request.id, approved: true)))
+        #expect(!turns.calls.contains(.cancel(turn)))
     }
 
     @Test func `the same network keeps the open objects`() async {

@@ -1,4 +1,5 @@
 import SwiftUI
+import YakamozNetwork
 
 /// Multiline message composer: Return sends, Shift-Return inserts a newline. The
 /// trailing button doubles as send/stop, bound to `isSending`. While a Turn runs, the user can
@@ -19,27 +20,27 @@ struct ComposerView: View {
     /// Tooltip shown on the send button while `isDisabled` is `true`.
     var disabledReason: String?
 
+    let maximumPromptBytes: Int
+    private var size: NetworkDraftSize { NetworkDraftSize(text, limit: maximumPromptBytes) }
+
     @FocusState private var isComposerFocused: Bool
 
     private var canSend: Bool {
-        !isDisabled && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isSending
+        !isDisabled && !size.isOverLimit && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isSending
     }
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField("Message", text: $text, axis: .vertical)
-                .textFieldStyle(.plain)
-                .lineLimit(1 ... 8)
-                .padding(8)
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-                .focused($isComposerFocused)
-                .onSubmit(submitFromReturn)
-                .onKeyPress(keys: [.return, Self.keypadEnter], action: handleReturn)
-                // A disabled field loses the focus, so a running Turn only blocks the sending.
-                .disabled(isDisabled)
-                .accessibilityLabel("Message composer")
-                .onAppear { isComposerFocused = true }
-                .onChange(of: focusToken) { _, _ in isComposerFocused = true }
+            VStack(alignment: .leading, spacing: 4) {
+                field
+                if let disabledReason, !text.isEmpty {
+                    Text(disabledReason).font(.caption).foregroundStyle(.secondary)
+                }
+                if let label = size.label {
+                    Text(label).font(.caption.monospacedDigit())
+                        .foregroundStyle(size.isOverLimit ? Color.red : Color.secondary)
+                }
+            }
 
             Button {
                 if isSending {
@@ -57,6 +58,28 @@ struct ComposerView: View {
             .accessibilityLabel(isSending ? "Stop" : "Send")
         }
         .padding(8)
+    }
+
+    private var field: some View {
+        TextField(disabledReason ?? "Message", text: $text, axis: .vertical)
+            .textFieldStyle(.plain)
+            .lineLimit(1 ... 8)
+            .padding(8)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(isComposerFocused ? Color.accentColor : Color.secondary.opacity(0.45),
+                                  lineWidth: isComposerFocused ? 2 : 1)
+                    .allowsHitTesting(false)
+            }
+            .focused($isComposerFocused)
+            .onSubmit(submitFromReturn)
+            .onKeyPress(keys: [.return, Self.keypadEnter], action: handleReturn)
+            // A disabled field loses the focus, so a running Turn only blocks the sending.
+            .disabled(isDisabled)
+            .accessibilityLabel("Message composer")
+            .onAppear { isComposerFocused = focusToken > 0 }
+            .onChange(of: focusToken) { _, _ in isComposerFocused = true }
     }
 
     private static let keypadEnter = KeyEquivalent("\u{3}")

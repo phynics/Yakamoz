@@ -42,8 +42,7 @@ struct YakamozApp: App {
     private let session: NetworkClientSession
     private let timelines: NetworkTimelineStore
     private let workspaceController: NetworkWorkspaceController
-
-    @State private var coordinator = UICoordinator()
+    private let notifications: ApprovalNotifications
 
     init() {
         YakamozLogging.bootstrap()
@@ -60,27 +59,36 @@ struct YakamozApp: App {
         // Invalid settings give a session that is off. The settings pane shows what is wrong.
         let configuration = settings.configuration(secrets: secrets)
         transport = LiveGnosticClientTransport()
-        session = NetworkClientSession(configuration: configuration, transport: transport)
         timelines = NetworkTimelineStore(transport: transport)
         workspaceController = NetworkWorkspaceController(transport: transport)
+        session = NetworkClientSession(
+            configuration: configuration, transport: transport,
+            onNetworkChange: { [timelines, workspaceController] in
+                timelines.reset()
+                workspaceController.reset()
+            },
+            onTimelineConflict: timelines.close
+        )
+        notifications = ApprovalNotifications(defaults: defaults, profile: profile, session: session, timelines: timelines)
 
         // Begin observing transport events and connect if the pane is enabled.
         Task { [session] in await session.start() }
     }
 
     var body: some Scene {
-        WindowGroup {
-            NetworkRootView(session: session, timelines: timelines, actions: transport)
+        WindowGroup(id: "main", for: TimelineWindow.self) { request in
+            NetworkRootView(session: session, timelines: timelines, actions: transport, initialTimeline: request.wrappedValue?.key)
                 .frame(minWidth: 900, minHeight: 620)
-                .environment(\.uiCoordinator, coordinator)
+                .environment(\.approvalNotifications, notifications)
                 .environment(\.networkInspection, transport)
                 .environment(\.networkWorkspaceController, workspaceController)
         }
-        .commands { YakamozCommands(coordinator: coordinator, session: session) }
+        .commands { YakamozCommands(session: session, timelines: timelines) }
         .defaultSize(width: 1200, height: 820)
 
         Settings {
             NetworkSettingsView(settings: settings, session: session, secrets: secrets)
+                .environment(\.approvalNotifications, notifications)
                 .frame(minWidth: 480, minHeight: 540)
         }
     }

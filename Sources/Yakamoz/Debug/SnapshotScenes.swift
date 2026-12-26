@@ -10,6 +10,67 @@ struct SnapshotScene {
     let view: @MainActor () async -> AnyView
 
     static let all: [SnapshotScene] = [
+        SnapshotScene(name: "settings-mqtt", size: CGSize(width: 520, height: 740)) { await settings(.mqtt) },
+        SnapshotScene(name: "settings-zenoh", size: CGSize(width: 520, height: 580)) { await settings(.zenoh) },
+        SnapshotScene(name: "settings-off", size: CGSize(width: 520, height: 580)) { await settings(.preferred, enabled: false) },
+        SnapshotScene(name: "welcome-zenoh") {
+            AnyView(NetworkWelcomeView(session: offline))
+        },
+        SnapshotScene(name: "welcome-online-empty") {
+            let transport = FixtureNetworkTransport(objects: [objects[0]], page: .init(entries: []))
+            return AnyView(NetworkWelcomeView(session: await Self.session(transport)))
+        },
+        SnapshotScene(name: "attention") { await attention() },
+        SnapshotScene(name: "attention-narrow", size: CGSize(width: 400, height: 680)) { await attention(narrow: true) },
+        SnapshotScene(name: "attention-empty") { AnyView(NetworkAttentionView(page: .init()) { _ in }) },
+        SnapshotScene(name: "sidebar-activity", size: CGSize(width: 220, height: 550)) {
+            let activities: [NetworkTimelineActivity] = [
+                .incompatible, .offline, .waiting(answerSent: false), .waiting(answerSent: true),
+                .attention(.refused), .attention(.undecided), .running, .limited, .finished, .quiet
+            ]
+            let longTitle = NetworkTimelineRef(
+                key: timelineKey, title: "Fix the build and run the complete test suite", isArchived: false,
+                isPrivate: false, runtimeInstanceID: runtimeID, attachedWorkspaceIDs: [],
+                provenance: .init(providerID: provider), compatibility: compatible
+            )
+            let session = await Self.session(FixtureNetworkTransport(
+                objects: [objects[0], .timeline(longTitle)], page: .init(entries: [])
+            ))
+            let items = NetworkSidebarContent(catalog: session.catalog).timelines
+            return AnyView(List {
+                if let item = items.first {
+                    ForEach(activities.indices, id: \.self) { i in
+                        NetworkTimelineRow(item: item, activity: activities[i], startedAt: .now.addingTimeInterval(-60))
+                    }
+                }
+            }.listStyle(.sidebar))
+        },
+        SnapshotScene(name: "sidebar-offline", size: CGSize(width: 280, height: 320)) {
+            sidebar(offline, transport: running)
+        },
+        SnapshotScene(name: "sidebar-incomplete", size: CGSize(width: 280, height: 500)) {
+            let transport = FixtureNetworkTransport(objects: objects, page: .init(entries: []))
+            transport.failsTimelineList = true
+            let session = await Self.session(transport)
+            for _ in 0..<100 where !session.hasIncompleteTimelineList { try? await Task.sleep(for: .milliseconds(10)) }
+            return sidebar(session, transport: transport)
+        },
+        SnapshotScene(name: "composer-locked", size: CGSize(width: 560, height: 100)) {
+            composer("", reason: "This Timeline is archived.")
+        },
+        SnapshotScene(name: "composer-near-limit", size: CGSize(width: 560, height: 140)) {
+            composer(String(repeating: "Check the build. ", count: 5), reason: nil)
+        },
+        SnapshotScene(name: "chat-permissions-decided") {
+            let statuses: [NetworkTurnPermission.Status] = [.selected, .denied, .unavailable, .connectionLost]
+            let updates = statuses.enumerated().map { i, status in
+                NetworkTurnUpdate(sequence: i + 1, permissions: [
+                    .init(id: String(i), toolCallID: "t\(i)", title: "Run: brew install foo", status: status)
+                ])
+            }
+            let transport = FixtureNetworkTransport(objects: objects, page: running.page, runningUpdates: updates)
+            return await chat(transport)
+        },
         SnapshotScene(name: "chat-running") { await chat(running) },
         SnapshotScene(name: "chat-answer-sent") {
             let model = NetworkTimelineModel(timelineID: timelineKey.objectID, transport: running)
@@ -37,10 +98,14 @@ struct SnapshotScene {
             )))
         },
         SnapshotScene(name: "window", size: CGSize(width: 960, height: 620)) {
-            AnyView(NetworkRootView(
-                session: await Self.session(running), timelines: NetworkTimelineStore(transport: running),
-                actions: running
-            ))
+            // cacheDisplay cannot composite the sidebar material of a hidden
+            // NavigationSplitView. Draw the actual panes without that material.
+            let session = await Self.session(running)
+            return AnyView(HStack(spacing: 0) {
+                sidebar(session, transport: running).frame(width: 280)
+                Divider()
+                NetworkWelcomeView(session: session).frame(maxWidth: .infinity, maxHeight: .infinity)
+            })
         },
         SnapshotScene(name: "workspace-unavailable", size: CGSize(width: 320, height: 120)) {
             let timeline = NetworkTimelineRef(
@@ -90,6 +155,58 @@ struct SnapshotScene {
     ]
 
     // MARK: - Fixtures
+
+    private static var offline: NetworkClientSession {
+        NetworkClientSession(
+            configuration: .init(transport: .zenoh, host: "localhost", port: 7447, namespace: "fixture", identity: "fixture", isEnabled: false),
+            transport: running
+        )
+    }
+
+    private static func settings(_ kind: NetworkTransportKind, enabled: Bool = true) async -> AnyView {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("yakamoz-snapshot-\(UUID())").path
+        let settings = NetworkSettings(defaults: UserDefaults(suiteName: path)!)
+        settings.transport = kind
+        settings.isEnabled = enabled
+        let secrets = UserDefaultsSecretStore(suiteName: path + ".secrets")
+        let session = NetworkClientSession(configuration: settings.configuration(secrets: secrets), transport: running)
+        await session.start()
+        return AnyView(NetworkSettingsView(settings: settings, session: session, secrets: secrets))
+    }
+
+    private static func composer(_ text: String, reason: String?) -> AnyView {
+        AnyView(ComposerView(
+            text: .constant(text), isSending: false, onSend: {}, onCancel: {},
+            isDisabled: reason != nil, disabledReason: reason, maximumPromptBytes: 100
+        ))
+    }
+
+    private static func sidebar(_ session: NetworkClientSession, transport: FixtureNetworkTransport) -> AnyView {
+        AnyView(List { NetworkSidebarSection(
+            session: session, timelines: NetworkTimelineStore(transport: transport), dialogs: NetworkTimelineDialogs()
+        ) }.listStyle(.sidebar))
+    }
+
+    private static func attention(narrow: Bool = false) async -> AnyView {
+        let transport = FixtureNetworkTransport(
+            objects: objects, page: running.page,
+            runningUpdates: running.runningUpdates.dropLast() + [.init(sequence: 5, permissions: [
+                .init(id: "1", toolCallID: "t2", title: narrow
+                      ? "Run: brew install foo and update dependencies for the development environment in this Workspace"
+                      : "Run: brew install foo", status: .pending)
+            ])]
+        )
+        let store = NetworkTimelineStore(transport: transport)
+        let model = store.model(for: timelineKey.objectID)
+        await model.loadNewest()
+        for _ in 0..<100 where model.turns.last?.pendingPermissions.isEmpty != false {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        let session = await Self.session(transport)
+        let page = store.attention(in: .init(catalog: session.catalog))
+        precondition(page.approvals.count == 1)
+        return AnyView(NetworkAttentionView(page: page, back: {}) { _ in })
+    }
 
     private static let provider = "node.fixture"
     private static let runtimeID = UUID(uuidString: "00000000-0000-4000-8000-0000000000A1")!
@@ -186,6 +303,12 @@ struct SnapshotScene {
             transport: transport
         )
         await session.start()
+        // The events stream publishes independently of start(). Capture the complete
+        // fixture before building scenes that take a value snapshot of the catalog.
+        for _ in 0..<100 where session.catalog.keys.count < transport.objects.count {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        precondition(session.catalog.keys.count == transport.objects.count, "Incomplete snapshot catalog")
         return session
     }
 
