@@ -42,6 +42,7 @@ struct YakamozApp: App {
     private let session: NetworkClientSession
     private let timelines: NetworkTimelineStore
     private let workspaceController: NetworkWorkspaceController
+    private let notifications: ApprovalNotifications
 
     init() {
         YakamozLogging.bootstrap()
@@ -68,6 +69,7 @@ struct YakamozApp: App {
             },
             onTimelineConflict: timelines.close
         )
+        notifications = ApprovalNotifications(defaults: defaults, profile: profile, session: session, timelines: timelines)
 
         // Begin observing transport events and connect if the pane is enabled.
         Task { [session] in await session.start() }
@@ -77,6 +79,7 @@ struct YakamozApp: App {
         WindowGroup(id: "main", for: TimelineWindow.self) { request in
             NetworkRootView(session: session, timelines: timelines, actions: transport, initialTimeline: request.wrappedValue?.key)
                 .frame(minWidth: 900, minHeight: 620)
+                .environment(\.approvalNotifications, notifications)
                 .environment(\.networkInspection, transport)
                 .environment(\.networkWorkspaceController, workspaceController)
         }
@@ -85,6 +88,7 @@ struct YakamozApp: App {
 
         Settings {
             NetworkSettingsView(settings: settings, session: session, secrets: secrets)
+                .environment(\.approvalNotifications, notifications)
                 .frame(minWidth: 480, minHeight: 540)
         }
     }

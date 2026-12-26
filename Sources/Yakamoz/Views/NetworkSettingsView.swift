@@ -19,6 +19,7 @@ struct NetworkSettingsView: View {
     var body: some View {
         Form {
             statusSection
+            ApprovalNotificationSetting()
             connectionSection
             if settings.transport == .mqtt { credentialsSection }
         }

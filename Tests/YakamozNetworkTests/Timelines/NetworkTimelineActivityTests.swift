@@ -151,4 +151,86 @@ struct NetworkTimelineActivityTests {
         #expect(store.attention(in: content).approvals[0].ageInSeconds(at: .now) == nil)
         store.close(item.id.objectID)
     }
+
+    @Test func `an alert follows the request until the Node answers without resending on a text update`() async throws {
+        let item = content.timelines[0]
+        let id = try await start(item)
+        defer { store.close(item.id.objectID) }
+        transport.emit(.init(sequence: 1, permissions: [request("a")]), for: id)
+        try await eventually("approval") { !store.attention(in: content).approvals.isEmpty }
+        let requests = store.attention(in: content).approvals
+        var alerts = NetworkApprovalAlerts()
+        let first = alerts.update(requests, allowed: true, isActive: false)
+        #expect(first.count == 1)
+        let alert = try #require(first.post.first)
+        #expect(alert.timeline == "A")
+        #expect(alert.runtime == "Agent")
+        #expect(alerts.destination(for: alert.id) == item.id)
+        #expect(alerts.update(requests, allowed: true, isActive: false).post.isEmpty)
+        transport.emit(.init(sequence: 2, permissions: [request("a", status: .denied)]), for: id)
+        try await eventually("decision") { store.attention(in: content).approvals.isEmpty }
+        let change = alerts.update(store.attention(in: content).approvals, allowed: true, isActive: false)
+        #expect(change.count == 0)
+        #expect(change.remove == [alert.id])
+        #expect(alerts.destination(for: alert.id) == nil)
+    }
+
+    @Test func `a denied permission or active app leaves the badge and suppresses notifications`() async throws {
+        let item = content.timelines[0]
+        let id = try await start(item)
+        defer { store.close(item.id.objectID) }
+        transport.emit(.init(sequence: 1, permissions: [request("a")]), for: id)
+        try await eventually("approval") { !store.attention(in: content).approvals.isEmpty }
+        let requests = store.attention(in: content).approvals
+        for allowed in [true, false] {
+            var alerts = NetworkApprovalAlerts()
+            let change = alerts.update(requests, allowed: allowed, isActive: allowed)
+            #expect(change.count == 1)
+            #expect(change.post.isEmpty)
+            #expect(alerts.update(requests, allowed: true, isActive: false).post.isEmpty)
+        }
+    }
+
+    @Test func `a notification prefers the Timeline window then the front window then a new one`() {
+        let target = UUID()
+        #expect(NetworkApprovalAlerts.window(for: target, frontToBack: [nil, UUID(), target]) == 2)
+        #expect(NetworkApprovalAlerts.window(for: target, frontToBack: [nil, UUID()]) == 0)
+        #expect(NetworkApprovalAlerts.window(for: target, frontToBack: []) == nil)
+    }
+
+    @Test func `offline withdraws an alert without repeating it after reconnect`() async throws {
+        let item = content.timelines[0]
+        let id = try await start(item)
+        defer { store.close(item.id.objectID) }
+        transport.emit(.init(sequence: 1, permissions: [request("a")]), for: id)
+        try await eventually("approval") { !store.attention(in: content).approvals.isEmpty }
+        let requests = store.attention(in: content).approvals
+        var alerts = NetworkApprovalAlerts()
+        let first = alerts.update(requests, allowed: true, isActive: false)
+        let notification = try #require(first.post.first)
+        #expect(alerts.update([], allowed: true, isActive: false).remove == [notification.id])
+        let reconnected = alerts.update(requests, allowed: true, isActive: false)
+        #expect(reconnected.count == 1)
+        #expect(reconnected.post.isEmpty)
+        transport.emit(.init(sequence: 2, permissions: [request("b")]), for: id)
+        try await eventually("new approval") { store.attention(in: content).approvals.count == 2 }
+        let fresh = alerts.update(store.attention(in: content).approvals, allowed: true, isActive: false)
+        #expect(fresh.post.count == 1)
+    }
+
+    @Test func `startup removes only approval notifications from this profile`() async throws {
+        let item = content.timelines[0]
+        let id = try await start(item)
+        defer { store.close(item.id.objectID) }
+        transport.emit(.init(sequence: 1, permissions: [request("a")]), for: id)
+        try await eventually("approval") { !store.attention(in: content).approvals.isEmpty }
+        let requests = store.attention(in: content).approvals
+        var app = NetworkApprovalAlerts()
+        var dev = NetworkApprovalAlerts(profile: "me.atkn.Yakamoz.dev")
+        let appID = try #require(app.update(requests, allowed: true, isActive: false).post.first?.id)
+        let devID = try #require(dev.update(requests, allowed: true, isActive: false).post.first?.id)
+        let stored = [appID, devID, "unrelated"]
+        #expect(NetworkApprovalAlerts().priorNotifications(in: stored) == [appID])
+        #expect(NetworkApprovalAlerts(profile: "me.atkn.Yakamoz.dev").priorNotifications(in: stored) == [devID])
+    }
 }

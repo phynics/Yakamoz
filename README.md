@@ -83,7 +83,9 @@ Existing MQTT profiles keep their settings. To use MQTT (port 1883), run
 `gnostic config broker set --transport mqtt` on the Node and select MQTT in Yakamoz.
 
 **Attention.** Press ⌘1 to review pending approvals, failed Turns and work in progress
-across Timelines opened since launch. Open a Timeline to review its request.
+across Timelines opened since launch. The toolbar and Dock show the pending count.
+Enable notifications in Settings to hear about requests while another app is active.
+Notifications name the Timeline and Runtime. Open the Timeline to review the request.
 A Node can omit details of the action. A sent answer is provisional until the Node
 reports its decision. Decisions remain visible during this session.
 
@@ -136,8 +138,9 @@ front window. Closing a Timeline removes it from every window that shares it.
 
 ## Where data is stored
 
-Timelines and their history stay on their Node. Yakamoz stores only the broker settings, in its
-`UserDefaults`, and the broker password.
+Timelines and their history stay on their Node. Yakamoz stores connection and notification
+preferences in `UserDefaults` and the MQTT password in a separate suite. If you opt in,
+macOS can retain notification text including Timeline and Runtime names.
 
 **⚠️ The password is stored in plain text**, in
 `~/Library/Preferences/me.atkn.Yakamoz.secrets.plist`. Any process that runs as the user can read

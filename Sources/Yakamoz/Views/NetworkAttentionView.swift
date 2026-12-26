@@ -28,6 +28,7 @@ struct NetworkAttentionView: View {
                 approvals
                 group("Needs attention", entries: page.issues)
                 group("Running", entries: page.running)
+                ApprovalNotificationSetting(offer: true)
             }
             .frame(maxWidth: 680, alignment: .leading)
             .padding(24)

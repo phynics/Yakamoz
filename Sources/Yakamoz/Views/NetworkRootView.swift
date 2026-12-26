@@ -57,7 +57,19 @@ struct NetworkRootView: View {
                     NetworkWelcomeView(session: session) { dialogs.isCreating = true }
                 }
             }
+            .toolbar {
+                let count = page.approvals.count
+                if count > 0 {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { selection = .attention } label: {
+                            Label("\(count)", systemImage: "hand.raised.fill").labelStyle(.titleAndIcon)
+                        }
+                        .accessibilityLabel("Attention, \(count) pending requests")
+                    }
+                }
+            }
         }
+        .background(ApprovalWindowLink(selection: $selection))
         .focusedSceneValue(\.windowCommands, WindowCommands(
             dialogs: dialogs, selectedTimeline: selectedTimeline, showAttention: { selection = .attention }
         ))
