@@ -32,7 +32,26 @@ struct NetworkSettingsTests {
         settings.transport = .zenoh
         #expect(settings.port == 5000)
         settings.persist()
-        #expect(NetworkSettings(defaults: defaults).snapshot == settings.snapshot)
+        #expect(NetworkSettings(defaults: defaults, supportsZenoh: true).snapshot == settings.snapshot)
+    }
+
+    @Test func importedZenohSettingsRequireExplicitOptInOnMQTTOnlyBuilds() {
+        let defaults = TestDefaults.make()
+        let original = NetworkSettings(defaults: defaults)
+        original.transport = .zenoh
+        original.isEnabled = true
+        original.persist()
+        let intel = NetworkSettings(defaults: defaults, supportsZenoh: false)
+        #expect(intel.transport == .mqtt)
+        #expect(intel.port == 1883)
+        #expect(!intel.isEnabled)
+        original.port = 4555
+        original.persist()
+        intel.reload()
+        #expect(intel.transport == .mqtt)
+        #expect(intel.port == 4555)
+        #expect(!intel.isEnabled)
+        #expect(NetworkSettings(defaults: defaults, supportsZenoh: true).snapshot == original.snapshot)
     }
 
     @Test func zenohNeverUsesMQTTLogin() throws {

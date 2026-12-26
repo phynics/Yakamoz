@@ -179,6 +179,7 @@ public final class NetworkSettings {
     public var isEnabled: Bool
 
     private let defaults: UserDefaults
+    private let supportsZenoh: Bool
 
     private static func savedTransport(_ defaults: UserDefaults) -> NetworkTransportKind {
         if let raw = defaults.string(forKey: DefaultsKey.transport) {
@@ -189,8 +190,13 @@ public final class NetworkSettings {
         return legacy ? .mqtt : .preferred
     }
 
-    public init(defaults: UserDefaults = .standard) {
+    public convenience init(defaults: UserDefaults = .standard) {
+        self.init(defaults: defaults, supportsZenoh: NetworkTransportKind.preferred == .zenoh)
+    }
+
+    init(defaults: UserDefaults, supportsZenoh: Bool) {
         self.defaults = defaults
+        self.supportsZenoh = supportsZenoh
         let kind = Self.savedTransport(defaults)
         transport = kind
         host = defaults.string(forKey: DefaultsKey.host) ?? NetworkSettingsDefaults.host
@@ -199,6 +205,15 @@ public final class NetworkSettings {
         identity = defaults.string(forKey: DefaultsKey.identity) ?? NetworkSettingsDefaults.identity
         username = defaults.string(forKey: DefaultsKey.username) ?? ""
         isEnabled = defaults.object(forKey: DefaultsKey.isEnabled) as? Bool ?? false
+        checkTransportSupport()
+    }
+
+    /// Settings can move from Apple Silicon to Intel. Never try a different
+    /// protocol or send stored credentials until the user enables MQTT.
+    private func checkTransportSupport() {
+        guard transport == .zenoh && !supportsZenoh else { return }
+        isEnabled = false
+        transport = .mqtt
     }
 
     /// A `Sendable` snapshot of the non-secret fields.
@@ -235,6 +250,7 @@ public final class NetworkSettings {
         identity = defaults.string(forKey: DefaultsKey.identity) ?? NetworkSettingsDefaults.identity
         username = defaults.string(forKey: DefaultsKey.username) ?? ""
         isEnabled = defaults.object(forKey: DefaultsKey.isEnabled) as? Bool ?? false
+        checkTransportSupport()
     }
 
     /// Returns every validation problem with the current settings, in field order.
