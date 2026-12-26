@@ -42,11 +42,21 @@ struct TurnLiveTests {
         let transport = try await client()
         let timelineID = try await newTimeline(transport)
         let model = model(transport, timelineID)
+        let events = try await transport.wireEvents()
+        let log = NetworkWireLog()
+        log.scope = .timeline(timelineID)
+        let record = Task { for await event in events { log.append(event) } }
+        defer { record.cancel() }
         model.send("hello [fixture:plan] [fixture:thought]")
         try await eventually("the Turn", limit: .seconds(30)) { !model.isBusy }
         let turn = try #require(model.turns.last)
         #expect(turn.phase == .ended(.completed))
         #expect(!turn.plans.isEmpty)
+        try await eventually("scoped Turn updates", limit: .seconds(5)) {
+            log.visibleRows.contains { $0.event.channelID == "me.atkn.gnostic.turn.update" }
+        }
+        let updates = log.rows.filter { $0.event.channelID == "me.atkn.gnostic.turn.update" }
+        #expect(updates.allSatisfy { NetworkTurnHint($0.event)?.timelineID != nil })
         try await eventually("history", limit: .seconds(10)) { model.history.turns.last?.id == turn.id }
 
         let second = self.model(transport, timelineID)

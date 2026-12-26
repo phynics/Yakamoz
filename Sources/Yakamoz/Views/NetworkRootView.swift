@@ -11,6 +11,10 @@ struct NetworkRootView: View {
     var initialTimeline: NetworkObjectKey?
     @Environment(\.appearsActive) private var active
     @Environment(\.scenePhase) private var phase
+    @Environment(\.networkInspection) private var inspection
+    @SceneStorage("networkInspector.isOpen") private var inspectorOpen = false
+    @SceneStorage("networkInspector.tab") private var inspectorTab: InspectorTab = .status
+    @State private var log = NetworkWireLog()
     @State private var reports = NetworkNodeReports()
     @State private var windowID = UUID()
     @State private var columns = NavigationSplitViewVisibility.all
@@ -22,6 +26,19 @@ struct NetworkRootView: View {
     private var selectedTimeline: NetworkObjectKey? {
         if case let .timeline(key) = selection { return key }
         return nil
+    }
+
+    private var inspected: NetworkTimelineItem? {
+        guard let selectedTimeline else { return nil }
+        return NetworkSidebarContent(catalog: session.catalog, openSessions: session.openSessions)
+            .timelines.first { $0.id == selectedTimeline }
+    }
+
+    private func inspect(_ tab: InspectorTab?) {
+        if let tab {
+            inspectorTab = tab
+            inspectorOpen = true
+        } else { inspectorOpen.toggle() }
     }
 
     private var attention: NetworkAttention {
@@ -58,6 +75,10 @@ struct NetworkRootView: View {
                 }
             }
             .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Inspector", systemImage: "sidebar.trailing") { inspect(nil) }
+                        .help("Toggle Inspector (⌘I)")
+                }
                 let count = page.approvals.count
                 if count > 0 {
                     ToolbarItem(placement: .primaryAction) {
@@ -69,13 +90,26 @@ struct NetworkRootView: View {
                 }
             }
         }
+        .inspector(isPresented: $inspectorOpen) {
+            if let inspection {
+                NetworkInspectorView(timeline: inspected, session: session, transport: inspection, log: log, tab: $inspectorTab)
+                    .inspectorColumnWidth(min: 280, ideal: 340, max: 640)
+            }
+        }
+        .task(id: session.state.isOnline) {
+            if session.state.isOnline, let inspection { await log.record(from: inspection) }
+            else { log.clear() }
+        }
+        .onChange(of: selectedTimeline, initial: true) { _, key in
+            log.scope = key.map { .timeline($0.objectID) } ?? .everything
+        }
         .onChange(of: session.catalog.keys.map(\.providerID).sorted()) {
             reports.retain(NetworkNode.groups(in: session.catalog))
         }
         .background(ApprovalWindowLink(selection: $selection))
         .focusedSceneValue(\.windowCommands, WindowCommands(
             dialogs: dialogs, selectedTimeline: selectedTimeline,
-            showNetwork: { selection = .network }, reports: reports, showAttention: { selection = .attention },
+            inspect: inspect, showNetwork: { selection = .network }, reports: reports, showAttention: { selection = .attention },
             filterTimelines: {
                 columns = .all
                 filterRequest = UUID()

@@ -164,9 +164,8 @@ struct SnapshotScene {
         },
         SnapshotScene(name: "network-page", size: CGSize(width: 700, height: 768)) { await network() },
         SnapshotScene(name: "network-page-node-silent", size: CGSize(width: 700, height: 768)) { await network(silent: true) },
-        SnapshotScene(name: "inspector", size: CGSize(width: 360, height: 640)) {
-            AnyView(NetworkInspectorView(timelineID: timelineKey.objectID, isOnline: true, transport: running))
-        },
+        SnapshotScene(name: "inspector-status", size: CGSize(width: 360, height: 640)) { await inspector(.status) },
+        SnapshotScene(name: "inspector-events", size: CGSize(width: 360, height: 640)) { await inspector(.events) },
     ]
 
     // MARK: - Fixtures
@@ -194,6 +193,19 @@ struct SnapshotScene {
             text: .constant(text), isSending: false, onSend: {}, onCancel: {},
             isDisabled: reason != nil, disabledReason: reason, maximumPromptBytes: 100
         ))
+    }
+
+    private static func inspector(_ tab: InspectorTab) async -> AnyView {
+        let session = await Self.session(running)
+        let log = NetworkWireLog()
+        log.scope = .timeline(timelineKey.objectID)
+        for n in 1...6 {
+            log.append(.init(kind: "channel", sourceID: provider, channelID: "me.atkn.gnostic.turn.update",
+                             payload: "{\"privateData\":{\"timelineID\":\"\(timelineKey.objectID)\",\"sequence\":\(n)}}"))
+        }
+        log.isPaused = true
+        return AnyView(NetworkInspectorView(timeline: NetworkSidebarContent(catalog: session.catalog).timelines.first,
+                                             session: session, transport: running, log: log, tab: .constant(tab), selection: 5))
     }
 
     private static func network(silent: Bool = false, details: NetworkSidebarSelection? = nil) async -> AnyView {

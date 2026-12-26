@@ -119,8 +119,11 @@ each Node. Expand a Runtime to inspect its capabilities or create a Timeline on 
 a Workspace to see its access, tools and attached Timelines. Refresh reads the Nodes again.
 A Node that does not respond leaves the other cards usable.
 
-**Inspector.** ⌘I shows what the Node says about the Timeline, and the raw network events.
-The network can drop events, so the list can have gaps.
+**Inspector.** ⌘I toggles the Inspector. Status shows the active Timeline’s Session, journal,
+Runtime, Node and Workspaces. Events keeps the last 500 events in memory for this window.
+Pause holds the displayed rows while recording continues. Filter by Timeline, Node or the
+whole network, select a row and use Copy JSON to copy its envelope and original payload.
+Events can be dropped, and a truncated payload can hide the Timeline ID.
 
 **Limits.** One Turn runs at a time on a Timeline. The Node limits the length of a message. History
 holds messages and outcomes, but no tools, plans, or thoughts. No operation deletes a remote
@@ -138,6 +141,7 @@ front window. Closing a Timeline removes it from every window that shares it.
 | ⌘1 | Attention |
 | ⌘F | Filter the sidebar |
 | ⌘I | Toggle the inspector |
+| ⌥⌘1 / ⌥⌘2 | Show Status / Events |
 | ⌘L | Focus the composer |
 | ⌘. | Stop the running Turn |
 | ⇧⌘R | Rename the Timeline |

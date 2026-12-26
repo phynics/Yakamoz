@@ -16,6 +16,7 @@ struct WindowCommands: FocusedValueKey {
     typealias Value = Self
     let dialogs: NetworkTimelineDialogs
     let selectedTimeline: NetworkObjectKey?
+    let inspect: @MainActor (InspectorTab?) -> Void
     let showNetwork: @MainActor () -> Void
     let reports: NetworkNodeReports
     let showAttention: @MainActor () -> Void
@@ -25,7 +26,6 @@ struct WindowCommands: FocusedValueKey {
 struct TimelineCommands: FocusedValueKey {
     typealias Value = Self
     let key: NetworkObjectKey
-    let toggleInspector: @MainActor () -> Void
     let focusComposer: (@MainActor () -> Void)?
     let stop: (@MainActor () -> Void)?
     let workspaceMenu: NetworkWorkspaceMenu?
@@ -73,9 +73,15 @@ struct YakamozCommands: Commands {
             Button("Attention") { window?.showAttention() }
                 .keyboardShortcut("1")
                 .disabled(window == nil)
-            Button("Toggle Inspector") { active?.toggleInspector() }
+            Button("Toggle Inspector") { window?.inspect(nil) }
                 .keyboardShortcut("i")
-                .disabled(active == nil)
+                .disabled(window == nil)
+            Button("Show Status") { window?.inspect(.status) }
+                .keyboardShortcut("1", modifiers: [.command, .option])
+                .disabled(window?.selectedTimeline == nil)
+            Button("Show Events") { window?.inspect(.events) }
+                .keyboardShortcut("2", modifiers: [.command, .option])
+                .disabled(window == nil)
             Divider()
             Toggle("Group by Node", isOn: $groupedByNode)
             Button("Filter Network") { window?.filterTimelines() }

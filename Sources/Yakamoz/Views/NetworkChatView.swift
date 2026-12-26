@@ -11,9 +11,7 @@ struct NetworkChatView: View {
     let model: NetworkTimelineModel
 
     @Environment(\.networkWorkspaceController) private var workspaceController
-    @Environment(\.networkInspection) private var inspection
     @State private var pendingAttach: NetworkWorkspaceRef?
-    @SceneStorage("networkInspector.isOpen") private var isInspectorOpen = false
     var focusRequest: Binding<UUID?> = .constant(nil)
     var scroll: Binding<ScrollPosition> = .constant(ScrollPosition(idType: String.self))
     @State private var sendFocusToken = 0
@@ -67,7 +65,6 @@ struct NetworkChatView: View {
         if runningTurn?.isStopping == false { cancel = { stop() } }
         return TimelineCommands(
             key: key,
-            toggleInspector: { isInspectorOpen.toggle() },
             focusComposer: focus,
             stop: cancel,
             workspaceMenu: workspaceMenu
@@ -115,18 +112,8 @@ struct NetworkChatView: View {
         .navigationSubtitle(NetworkSidebarContent(catalog: session.catalog, openSessions: session.openSessions)
             .timelines.first { $0.id == key }?.subtitle ?? "")
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("Inspector", systemImage: "sidebar.trailing") { isInspectorOpen.toggle() }
-                    .help(isInspectorOpen ? "Hide inspector (⌘I)" : "Show inspector (⌘I)")
-            }
             if let workspaceMenu {
                 ToolbarItem(placement: .automatic) { workspaceMenu }
-            }
-        }
-        .inspector(isPresented: $isInspectorOpen) {
-            if let inspection {
-                NetworkInspectorView(timelineID: key.objectID, isOnline: session.state == .online, transport: inspection)
-                    .inspectorColumnWidth(min: 280, ideal: 360, max: 640)
             }
         }
         .focusedSceneValue(\.timelineCommands, commands)
