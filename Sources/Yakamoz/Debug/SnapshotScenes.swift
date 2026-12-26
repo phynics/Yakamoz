@@ -16,6 +16,9 @@ struct SnapshotScene {
         SnapshotScene(name: "welcome-zenoh") {
             AnyView(NetworkWelcomeView(session: offline))
         },
+        SnapshotScene(name: "sidebar-offline", size: CGSize(width: 280, height: 320)) {
+            sidebar(offline, transport: running)
+        },
         SnapshotScene(name: "sidebar-incomplete", size: CGSize(width: 280, height: 500)) {
             let transport = FixtureNetworkTransport(objects: objects, page: .init(entries: []))
             transport.failsTimelineList = true

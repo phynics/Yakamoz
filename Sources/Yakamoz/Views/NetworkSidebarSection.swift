@@ -1,10 +1,7 @@
 import SwiftUI
 import YakamozNetwork
 
-/// The sidebar's **Network** sections: Timelines first, then Runtimes and Workspaces.
-///
-/// The connection status is in the section header. A failed or empty network offers a way
-/// forward.
+/// Connection settings remain reachable even when discovery is empty.
 struct NetworkSidebarSection: View {
     let session: NetworkClientSession
     let timelines: NetworkTimelineStore
@@ -17,27 +14,35 @@ struct NetworkSidebarSection: View {
 
     var body: some View {
         let content = content
-        Section {
-            switch session.state {
-            case .disabled:
-                statusRow("Network access is off.", systemImage: "circle.slash")
-                SettingsLink { Text("Open Network Settings…") }
-                    .buttonStyle(.link)
-            case let .failed(reason):
-                statusRow(reason, systemImage: "exclamationmark.triangle")
-                HStack {
-                    Button("Retry") { Task { await session.reconnect() } }
-                    SettingsLink { Text("Settings…") }
-                }
-                .buttonStyle(.link)
-            case .connecting, .retrying:
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text(session.state.label)
-                        .foregroundStyle(.secondary)
-                }
-            case .online:
+        let config = session.configuration
+        HStack {
+            Label {
+                Text("\(config.transport.name) · \(session.state.shortLabel)")
+            } icon: {
+                Image(systemName: session.state.symbolName).foregroundStyle(session.state.tint)
+            }
+            .labelStyle(.titleAndIcon)
+            Spacer()
+            if session.state.isOnline {
+                Button("Refresh Network", systemImage: "arrow.clockwise") { Task { await session.forceRefresh() } }
+                    .help("Refresh Network")
+                Button("New Timeline", systemImage: "plus") { dialogs.isCreating = true }
+                    .help("New Timeline").disabled(session.usableRuntimes.isEmpty)
+            }
+        }
+        .buttonStyle(.borderless)
+        .labelStyle(.iconOnly)
+        .help("\(config.host):\(config.port) · \(config.namespace)")
+        .selectionDisabled()
+        if let reason = session.state.failureMessage {
+            statusRow(reason, systemImage: "exclamationmark.triangle")
+            Button("Retry") { Task { await session.reconnect() } }.buttonStyle(.link)
+        }
+        if !session.state.isActive {
+            SettingsLink { Text("Open Network Settings…") }.buttonStyle(.link)
+        }
+        if session.state.isOnline {
+            Section("Timelines") {
                 if session.hasIncompleteTimelineList {
                     statusRow("Some Timelines may be missing. Refresh to try again.", systemImage: "exclamationmark.triangle")
                 } else if content.timelines.isEmpty {
@@ -55,8 +60,6 @@ struct NetworkSidebarSection: View {
                         .tag(NetworkSidebarSelection.timeline(item.id))
                 }
             }
-        } header: {
-            header
         }
 
         if session.state.isOnline, !content.runtimes.isEmpty {
@@ -78,7 +81,7 @@ struct NetworkSidebarSection: View {
         }
 
         if session.state.isOnline, !content.workspaces.isEmpty {
-            Section("Network Workspaces") {
+            Section("Workspaces") {
                 ForEach(content.workspaces) { workspace in
                     NetworkWorkspaceRow(
                         workspace: workspace,
@@ -93,32 +96,6 @@ struct NetworkSidebarSection: View {
                     }
                     .tag(NetworkSidebarSelection.workspace(workspace.key))
                 }
-            }
-        }
-    }
-
-    private var header: some View {
-        HStack(spacing: 6) {
-            Text("Network")
-            Spacer()
-            Image(systemName: session.state.symbolName)
-                .foregroundStyle(session.state.tint)
-                .help(session.state.label)
-                .accessibilityLabel("Network \(session.state.shortLabel)")
-            if session.state.isOnline {
-                Button { dialogs.isCreating = true } label: { Image(systemName: "plus") }
-                    .buttonStyle(.borderless)
-                    .help("New Timeline")
-                    .accessibilityLabel("New Timeline")
-                    .disabled(session.usableRuntimes.isEmpty)
-                Button {
-                    Task { await session.forceRefresh() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .buttonStyle(.borderless)
-                .help("Refresh discovery")
-                .accessibilityLabel("Refresh Network")
             }
         }
     }

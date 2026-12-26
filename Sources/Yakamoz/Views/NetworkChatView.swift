@@ -31,7 +31,7 @@ struct NetworkChatView: View {
     }
 
     private var availability: NetworkChatAvailability {
-        guard let timeline else { return .blocked(reason: "This timeline is no longer on the network.") }
+        guard let timeline else { return .blocked(reason: "This Timeline is no longer on the network.") }
         return .resolve(
             connection: session.state,
             status: .of(timeline, isOffline: !session.isLive(key)),
@@ -72,8 +72,9 @@ struct NetworkChatView: View {
                 disabledReason: availability.reason
             )
         }
-        .navigationTitle(timeline?.title ?? "Network Timeline")
-        .navigationSubtitle(runtime.map { "Network · \($0.name)" } ?? "Network")
+        .navigationTitle(timeline?.title ?? "Timeline")
+        .navigationSubtitle(NetworkSidebarContent(catalog: session.catalog, openSessions: session.openSessions)
+            .timelines.first { $0.id == key }?.subtitle ?? "")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("Inspector", systemImage: "sidebar.trailing") { isInspectorOpen.toggle() }
