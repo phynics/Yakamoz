@@ -50,7 +50,9 @@ struct NetworkSidebarSection: View {
                     statusRow("No Timelines on this network yet.", systemImage: "antenna.radiowaves.left.and.right.slash")
                 }
                 ForEach(content.timelines) { item in
-                    NetworkTimelineRow(item: item)
+                    NetworkTimelineRow(
+                        item: item, activity: timelines.activity(for: item), startedAt: timelines.runningSince(item)
+                    )
                         .contextMenu {
                             Button("Open in New Window") { openWindow(value: TimelineWindow(key: item.id)) }
                             Button("Rename…") {
@@ -120,44 +122,84 @@ struct NetworkSidebarSection: View {
 }
 
 /// A Gnostic Timeline row.
-private struct NetworkTimelineRow: View {
+struct NetworkTimelineRow: View {
     let item: NetworkTimelineItem
+    let activity: NetworkTimelineActivity
+    let startedAt: Date?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var timeline: NetworkTimelineRef { item.timeline }
 
     var body: some View {
         HStack(spacing: 8) {
-            NetworkStatusDot(status: item.status)
+            indicator.frame(width: 16)
             VStack(alignment: .leading, spacing: 2) {
                 Text(timeline.title)
-                    .foregroundStyle(item.status == .offline ? .secondary : .primary)
+                    .fontWeight(activity == .finished ? .semibold : .regular)
+                    .foregroundStyle(activity == .offline ? .secondary : .primary)
                 Text(item.subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            .lineLimit(1)
             Spacer(minLength: 0)
-            if timeline.isPrivate {
-                Image(systemName: "lock.fill")
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Private")
-            }
-            if timeline.isArchived {
-                Image(systemName: "archivebox")
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Archived")
-            }
-            if !timeline.attachedWorkspaceIDs.isEmpty {
-                Image(systemName: "externaldrive.connected.to.line.below")
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel(timeline.attachedWorkspaceIDs.count == 1
-                        ? "Has Network Workspace"
-                        : "Has \(timeline.attachedWorkspaceIDs.count) Network Workspaces")
-            }
+            trailing
+                .foregroundStyle(.secondary)
+                .fixedSize()
         }
         .padding(.vertical, 2)
-        .help([timeline.provenance.displayName, item.status.explanation].compactMap(\.self).joined(separator: "\n"))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(timeline.title), \(item.subtitle), \(item.status.label)")
+        .help([timeline.provenance.displayName, activity.label, item.status.explanation].compactMap(\.self).joined(separator: "\n"))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([timeline.title, item.subtitle, activity.label, flags].compactMap(\.self).joined(separator: ", "))
+    }
+
+    private var flags: String? {
+        if timeline.isArchived { return timeline.isPrivate ? "Archived, Private" : "Archived" }
+        return timeline.isPrivate ? "Private" : nil
+    }
+
+    @ViewBuilder private var indicator: some View {
+        switch activity {
+        case .incompatible:
+            Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+        case .offline:
+            Image(systemName: "wifi.slash").foregroundStyle(.secondary)
+        case let .waiting(sent):
+            Image(systemName: sent ? "hand.raised" : "hand.raised.fill")
+                .foregroundStyle(sent ? Color.secondary : Color.orange)
+        case let .attention(reason):
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(reason == .undecided ? Color.orange : Color.red)
+        case .running:
+            if reduceMotion {
+                Image(systemName: "ellipsis.circle")
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        case .limited:
+            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+        case .finished:
+            Circle().fill(Color.accentColor).frame(width: 7, height: 7)
+        case .quiet:
+            Color.clear.frame(height: 1)
+        }
+    }
+
+    @ViewBuilder private var trailing: some View {
+        switch activity {
+        case .running, .attention:
+            if let startedAt {
+                Text(startedAt, style: .timer).font(.caption.monospacedDigit())
+            }
+        case .quiet:
+            if timeline.isArchived {
+                Image(systemName: "archivebox")
+            } else if timeline.isPrivate {
+                Image(systemName: "lock.fill")
+            }
+        default:
+            EmptyView()
+        }
     }
 }
 

@@ -147,6 +147,8 @@ public final class NetworkTimelineModel {
 
     public var isBusy: Bool { !tasks.isEmpty }
 
+    func followedWhileRunning(_ turnID: String) -> Bool { followed[turnID] != nil }
+
     private func merge(_ past: NetworkHistoryTurn) -> NetworkTranscriptTurn {
         guard let turn = followed[past.id] else {
             return NetworkTranscriptTurn(

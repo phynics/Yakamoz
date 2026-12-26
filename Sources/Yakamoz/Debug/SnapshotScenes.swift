@@ -20,6 +20,28 @@ struct SnapshotScene {
             let transport = FixtureNetworkTransport(objects: [objects[0]], page: .init(entries: []))
             return AnyView(NetworkWelcomeView(session: await Self.session(transport)))
         },
+        SnapshotScene(name: "sidebar-activity", size: CGSize(width: 220, height: 550)) {
+            let activities: [NetworkTimelineActivity] = [
+                .incompatible, .offline, .waiting(answerSent: false), .waiting(answerSent: true),
+                .attention(.refused), .attention(.undecided), .running, .limited, .finished, .quiet
+            ]
+            let longTitle = NetworkTimelineRef(
+                key: timelineKey, title: "Fix the build and run the complete test suite", isArchived: false,
+                isPrivate: false, runtimeInstanceID: runtimeID, attachedWorkspaceIDs: [],
+                provenance: .init(providerID: provider), compatibility: compatible
+            )
+            let session = await Self.session(FixtureNetworkTransport(
+                objects: [objects[0], .timeline(longTitle)], page: .init(entries: [])
+            ))
+            let items = NetworkSidebarContent(catalog: session.catalog).timelines
+            return AnyView(List {
+                if let item = items.first {
+                    ForEach(activities.indices, id: \.self) { i in
+                        NetworkTimelineRow(item: item, activity: activities[i], startedAt: .now.addingTimeInterval(-60))
+                    }
+                }
+            }.listStyle(.sidebar))
+        },
         SnapshotScene(name: "sidebar-offline", size: CGSize(width: 280, height: 320)) {
             sidebar(offline, transport: running)
         },

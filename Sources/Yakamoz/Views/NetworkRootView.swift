@@ -8,6 +8,9 @@ struct NetworkRootView: View {
     let actions: any NetworkTimelineActions
 
     var initialTimeline: NetworkObjectKey?
+    @Environment(\.appearsActive) private var active
+    @Environment(\.scenePhase) private var phase
+    @State private var windowID = UUID()
     @State private var focusRequest: UUID?
 
     private var selectedTimeline: NetworkObjectKey? {
@@ -53,6 +56,10 @@ struct NetworkRootView: View {
         .onAppear {
             if let initialTimeline, selection == nil { selection = .timeline(initialTimeline) }
         }
+        .onChange(of: active && phase == .active ? selectedTimeline?.objectID : nil, initial: true) { _, id in
+            timelines.setVisibleTimeline(id, in: windowID)
+        }
+        .onDisappear { timelines.setVisibleTimeline(nil, in: windowID) }
         // Close detaches the model that the windows share, so each of them must leave it.
         .onChange(of: session.closedKeys) { old, new in
             if selection?.isClosed(by: new.dropFirst(old.count)) == true { selection = nil }

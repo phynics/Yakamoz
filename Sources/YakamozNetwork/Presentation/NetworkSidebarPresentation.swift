@@ -61,6 +61,8 @@ public struct NetworkSidebarContent: Equatable, Sendable {
         timelines = all.sortedTimelines.map { timeline in
             let runtime = all.runtime(for: timeline)
             let name = runtime?.name ?? "No Runtime"
+            let node = timeline.provenance.nodeID ?? runtime?.provenance.nodeID
+            let shortID = (node?.uuidString ?? timeline.key.providerID).prefix(8)
             var status = NetworkEntityStatus.of(timeline, isOffline: offlineKeys.contains(timeline.key))
             let isAmbiguous = conflicts.contains(timeline.key.objectID)
             if status == .live, isAmbiguous {
@@ -72,7 +74,7 @@ public struct NetworkSidebarContent: Equatable, Sendable {
             return NetworkTimelineItem(
                 timeline: timeline,
                 runtime: runtime,
-                subtitle: nodeCount > 1 ? "\(name) · \(timeline.provenance.displayName)" : name,
+                subtitle: nodeCount > 1 ? "\(name) · \(shortID)" : name,
                 status: status,
                 isAmbiguous: isAmbiguous
             )

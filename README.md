@@ -83,7 +83,7 @@ Existing MQTT profiles keep their settings. To use MQTT (port 1883), run
 `gnostic config broker set --transport mqtt` on the Node and select MQTT in Yakamoz.
 
 **Sidebar.** Yakamoz combines Node lists with live advertisements to show older Timelines too.
-If a list fails, refresh with ⌘R. Each row shows the Runtime. The plus button creates a Timeline on a Runtime
+If a list fails, refresh with ⌘R. Each row shows the Runtime and current activity. The plus button creates a Timeline on a Runtime
 that you choose, in a scratch folder or in a project folder that the Node's operator allows. When
 the Node's answer is lost, the Timeline may exist all the same, and the sheet says so. The context
 menu of a Timeline renames it, or closes it in this app.
