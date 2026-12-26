@@ -319,9 +319,14 @@ public final class NetworkTimelineModel {
         do {
             guard !isDetached else { return false }
             let generation = observationGeneration
+            // Discovery confirmed these Turns in history before the read. A
+            // missing one belongs on an older page once its live task ends.
+            // Turns discovered during the read may be newer than the response.
+            let observed = anchor == .newest ? followedOrder.filter { followed[$0]?.providerID != nil } : []
             let page = try await transport.history(timelineID: timelineID, from: anchor)
             guard !isDetached, generation == observationGeneration else { return false }
             update(&history, page)
+            recorded.formUnion(observed)
             recorded.formUnion(page.entries.map(\.clientTurnID))
             hasLoadedHistory = true
             historyError = nil
@@ -376,7 +381,9 @@ public final class NetworkTimelineModel {
         guard !isDetached, tasks[turnID] == nil, let turn = followed[turnID] else { return }
         if turn.needsRunningCheck {
             recheck?()
-            if hasLoadedHistory { Task { await self.loadNewest() } }
+            // Check Again is an explicit read, even on an unopened Timeline.
+            // An idle Node has no running Turn for discovery to reattach to.
+            Task { await self.refresh() }
             return
         }
         switch turn.end {

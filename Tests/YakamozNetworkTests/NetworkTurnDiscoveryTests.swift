@@ -257,8 +257,70 @@ struct NetworkTurnDiscoveryTests {
         try await eventually("terminal") { !model.isBusy }
         #expect(!transport.calls.contains(.history(.newest)))
         #expect(!model.hasLoadedHistory)
+        #expect(model.turns.last?.id == "foreign")
+        // The earlier Turn has fallen off the newest page before first open.
+        transport.historyResults = [.success(.init(entries: [
+            .init(clientTurnID: "newer", content: .prompt("more"), timestamp: .now),
+            .init(clientTurnID: "newer", content: .outcome(.completed), timestamp: .now)
+        ]))]
         await model.loadNewest()
         #expect(model.hasLoadedHistory)
+        #expect(model.turns.map(\.id) == ["newer"])
+    }
+
+    @Test(arguments: [true, false])
+    func firstPageOrdersTurnsByWhenDiscoveryConfirmedThem(observedBeforeRead: Bool) async throws {
+        defer { discovery.reset(); store.reset() }
+        let model = store.model(for: timeline.key.objectID)
+        transport.historyResults = [.success(.init(entries: [
+            .init(clientTurnID: "page", content: .prompt("history"), timestamp: .now),
+            .init(clientTurnID: "page", content: .outcome(.completed), timestamp: .now)
+        ], endCursor: "end"))]
+        if observedBeforeRead {
+            seed(timeline.key)
+            discovery.update(catalog)
+            try await eventually("discovered before reading") { page.approvals.count == 1 }
+            await model.loadNewest()
+            transport.emit(.init(sequence: 5, outcome: .completed), for: "foreign")
+            try await transport.wait(for: .history(.after("end")))
+            #expect(model.turns.map(\.id) == ["page"])
+        } else {
+            transport.holdsHistory = true
+            defer { transport.holdsHistory = false }
+            let read = Task { await model.loadNewest() }
+            try await transport.wait(for: .history(.newest))
+            seed(timeline.key)
+            discovery.update(catalog)
+            try await eventually("discovered during read") { page.approvals.count == 1 }
+            transport.emit(.init(sequence: 5, outcome: .completed), for: "foreign")
+            try await eventually("finished during read") { !model.isBusy }
+            transport.holdsHistory = false
+            await read.value
+            #expect(model.turns.map(\.id) == ["page", "foreign"])
+        }
+    }
+
+    @Test func checkAgainReconcilesAnUnopenedTurnThatEndedOffline() async throws {
+        defer { discovery.reset(); store.reset() }
+        seed(timeline.key)
+        discovery.update(catalog)
+        try await eventually("pending") { page.approvals.count == 1 }
+        let model = store.model(for: timeline.key.objectID)
+        discovery.reset()
+        probe.counts["A"] = 0
+        discovery.update(catalog)
+        try await eventually("idle after reconnect") { discovery.coverage == .complete }
+        #expect(!model.hasLoadedHistory)
+        #expect(page.issues.count == 1)
+        transport.historyResults = [.success(.init(entries: [
+            .init(clientTurnID: "foreign", content: .prompt("check"), timestamp: .now),
+            .init(clientTurnID: "foreign", content: .outcome(.completed), timestamp: .now)
+        ]))]
+        model.retry("foreign")
+        try await eventually("confirmed completion") { model.turns.last?.phase == .ended(.completed) }
+        #expect(page.approvals.isEmpty)
+        #expect(page.issues.isEmpty)
+        #expect(transport.runCount("foreign") == 0)
     }
 
     @Test func unresponsiveNodeStopsAfterOneFailedBatch() async throws {

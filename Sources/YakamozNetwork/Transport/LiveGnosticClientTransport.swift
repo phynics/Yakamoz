@@ -150,8 +150,10 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
 
     public func listTimelines(on node: NetworkProvenance) async throws -> [NetworkTimelineRef] {
         guard let session else { throw NetworkCallError(reasonCode: "notConnected") }
-        let list = try await Self.mappingErrors {
-            try await session.timelineClient().list(providerID: node.providerID)
+        let list = try await discoveryReads.read(on: node.providerID) {
+            try await Self.mappingErrors {
+                try await session.timelineClient().list(providerID: node.providerID)
+            }
         }
         guard session === self.session else { throw NetworkCallError(reasonCode: "notConnected") }
         return list.map { Self.map($0, on: node) }
