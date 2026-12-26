@@ -1,3 +1,18 @@
+public extension NetworkTurnPlan {
+    var completedCount: Int { entries.count { $0.status == "completed" } }
+}
+
+public extension NetworkTurnPlan.Entry {
+    var stateLabel: String {
+        switch status {
+        case "completed": "Completed"
+        case "in_progress": "In progress"
+        case "pending": "Pending"
+        default: "Unknown status"
+        }
+    }
+}
+
 public extension NetworkTurnPermission {
     /// The Node reports the result but does not identify the client that answered.
     var decision: String? {

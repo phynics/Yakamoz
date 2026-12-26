@@ -3,6 +3,15 @@ import Testing
 
 @Suite("Network Turn notices")
 struct NetworkTurnDisplayTests {
+    @Test func planProgressCountsOnlyCompletedSteps() {
+        let plan = NetworkTurnPlan(id: "build", entries: ["completed", "in_progress", "pending", "future"].map {
+            .init(content: "Step", priority: "medium", status: $0)
+        }, isTruncated: true)
+        #expect(plan.completedCount == 1)
+        #expect(plan.entries.map(\.stateLabel) == ["Completed", "In progress", "Pending", "Unknown status"])
+        #expect(NetworkTurnPlan(id: "empty", entries: []).completedCount == 0)
+    }
+
     private func notice(_ phase: NetworkTranscriptTurn.Phase) -> NetworkTurnNotice? {
         NetworkTranscriptTurn(
             id: "1", prompt: "", segments: [], tools: [], plans: [], permissions: [], phase: phase,

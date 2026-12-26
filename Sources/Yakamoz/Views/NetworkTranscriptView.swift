@@ -1,8 +1,14 @@
 import SwiftUI
 import YakamozNetwork
 
+extension EnvironmentValues {
+    @Entry var expandTranscriptDetails = false
+}
+
 /// The Turns of one network Timeline, oldest first.
 struct NetworkTranscriptView: View {
+    private static let readingWidth: CGFloat = 740
+    private static let inset: CGFloat = 20
     let model: NetworkTimelineModel
     let isOnline: Bool
     /// Follows the first visible Turn, which then keeps its place when older ones appear above it.
@@ -24,7 +30,10 @@ struct NetworkTranscriptView: View {
                 }
                 .scrollTargetLayout()
             }
-            .padding()
+            .frame(maxWidth: Self.readingWidth)
+            .padding(.horizontal, Self.inset)
+            .padding(.vertical, 24)
+            .frame(maxWidth: .infinity)
         }
         .defaultScrollAnchor(.bottom)
         .scrollPosition($position)
@@ -34,15 +43,21 @@ struct NetworkTranscriptView: View {
         }
         .onChange(of: model.sendCount) { position.scrollTo(edge: .bottom) }
     }
+
+    static func promptWidth(in viewport: CGFloat) -> CGFloat {
+        max(0, min(readingWidth, viewport - 2 * inset)) * 0.72
+    }
 }
 
 private struct NetworkTurnView: View {
     let turn: NetworkTranscriptTurn
     let model: NetworkTimelineModel
     let isOnline: Bool
+    @Environment(\.expandTranscriptDetails) private var expandDetails
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
             if turn.prompt.isEmpty {
                 Text("The start of this Turn is not loaded.").font(.callout).foregroundStyle(.secondary)
             } else {
@@ -51,8 +66,19 @@ private struct NetworkTurnView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isStaticText)
                     .accessibilityLabel("You: \(turn.prompt)")
+                    .contextMenu {
+                        Button("Copy Prompt", systemImage: "doc.on.doc") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(turn.prompt, forType: .string)
+                        }
+                    }
+                    .containerRelativeFrame(.horizontal, alignment: .trailing) { width, _ in
+                        NetworkTranscriptView.promptWidth(in: width)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
 
             ForEach(turn.plans) { NetworkPlanView(plan: $0) }
@@ -75,7 +101,8 @@ private struct NetworkTurnView: View {
 
             if let activity = turn.activity {
                 HStack(spacing: 6) {
-                    ProgressView().controlSize(.small)
+                    if reduceMotion { Image(systemName: "ellipsis.circle") }
+                    else { ProgressView().controlSize(.small) }
                     Text(activity)
                     Text(turn.startedAt, style: .timer).monospacedDigit()
                 }
@@ -92,15 +119,11 @@ private struct NetworkTurnView: View {
         case let .text(text):
             AnswerTextView(text: text, isRunning: turn.phase == .running)
         case let .thought(text):
-            DisclosureGroup("Thinking") {
-                Text(text)
-                    .font(.callout)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .foregroundStyle(.secondary)
+            NetworkThoughtView(text: text, isExpanded: expandDetails)
         case let .tool(id):
-            if let tool = turn.tools.first(where: { $0.id == id }) { NetworkToolView(tool: tool) }
+            if let tool = turn.tools.first(where: { $0.id == id }) {
+                NetworkToolView(tool: tool, isExpanded: expandDetails)
+            }
         }
     }
 
@@ -120,16 +143,34 @@ private struct NetworkTurnView: View {
     }
 }
 
+private struct NetworkThoughtView: View {
+    let text: String
+    @State var isExpanded: Bool
+
+    var body: some View {
+        DisclosureGroup("Thinking", isExpanded: $isExpanded) {
+            Text(text)
+                .font(.callout)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 12)
+                .padding(.vertical, 4)
+                .overlay(alignment: .leading) { Capsule().fill(.tertiary).frame(width: 2) }
+        }
+        .foregroundStyle(.secondary)
+    }
+}
+
 private struct NetworkToolView: View {
     let tool: NetworkTurnTool
+    @State var isExpanded: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if let content = tool.content, !content.isEmpty {
-            DisclosureGroup {
-                Text(content)
-                    .font(.caption.monospaced())
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            DisclosureGroup(isExpanded: $isExpanded) {
+                TranscriptOutput(title: "Tool output", content: content)
+                    .padding(.top, 4)
             } label: { label }
         } else {
             label
@@ -137,18 +178,21 @@ private struct NetworkToolView: View {
     }
 
     private var label: some View {
-        Label(tool.title ?? "Tool \(tool.id)", systemImage: symbol)
-            .font(.callout)
-            .foregroundStyle(tool.status == .failed ? Color.red : Color.secondary)
-            .accessibilityLabel("Tool \(tool.title ?? tool.id), \(tool.status.rawValue)")
-    }
-
-    private var symbol: String {
-        switch tool.status {
-        case .completed: "checkmark.circle"
-        case .failed: "xmark.circle"
-        case .pending, .inProgress, .unknown: "gearshape"
+        HStack(spacing: 6) {
+            switch tool.status {
+            case .completed: Image(systemName: "checkmark.circle").foregroundStyle(.green)
+            case .failed: Image(systemName: "xmark.circle").foregroundStyle(.red)
+            case .pending, .inProgress:
+                if reduceMotion { Image(systemName: "ellipsis.circle") }
+                else { ProgressView().controlSize(.mini) }
+            case .unknown: Image(systemName: "questionmark.circle")
+            }
+            Text(tool.title ?? "Tool \(tool.id)")
         }
+        .font(.callout)
+        .foregroundStyle(tool.status == .failed ? Color.red : Color.secondary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Tool \(tool.title ?? tool.id), \(tool.status == .inProgress ? "in progress" : tool.status.rawValue)")
     }
 }
 
@@ -156,23 +200,42 @@ private struct NetworkPlanView: View {
     let plan: NetworkTurnPlan
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Plan").font(.callout.weight(.semibold))
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text("Plan").fontWeight(.semibold)
+                Spacer()
+                Text("\(plan.completedCount) of \(plan.entries.count)")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
             ForEach(plan.entries.indices, id: \.self) { index in
-                Label(plan.entries[index].content, systemImage: symbol(plan.entries[index].status))
-                    .font(.callout)
+                let step = plan.entries[index]
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    indicator(step.status).frame(width: 14)
+                    Text(step.content)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isStaticText)
+                .accessibilityLabel("\(step.content), \(step.stateLabel)")
             }
             if plan.isTruncated {
                 Text("The Node shortened this plan.").font(.caption).foregroundStyle(.secondary)
             }
         }
+        .font(.callout)
+        .padding(12)
+        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator.opacity(0.6)))
     }
 
-    private func symbol(_ status: String) -> String {
+    @ViewBuilder
+    private func indicator(_ status: String) -> some View {
         switch status {
-        case "completed": "checkmark.circle.fill"
-        case "in_progress": "circle.dotted"
-        default: "circle"
+        case "completed": Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        case "in_progress": Image(systemName: "circle.dotted").foregroundStyle(Color.accentColor)
+        case "pending": Image(systemName: "circle").foregroundStyle(.secondary)
+        default: Image(systemName: "questionmark.circle").foregroundStyle(.secondary)
         }
     }
 }
@@ -183,26 +246,37 @@ private struct NetworkPermissionView: View {
     let onAnswer: (Bool) -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Label(permission.title, systemImage: "hand.raised")
-                    .textSelection(.enabled)
-                Text("The Runtime may have omitted details of this action.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            Label {
+                Text(isAnswerSent ? "Waiting for confirmation" : "The Runtime is waiting for approval")
+                    .font(.callout.weight(.semibold))
+            } icon: {
+                Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
             }
-            Spacer(minLength: 0)
-            if isAnswerSent {
-                Text("Answer sent").foregroundStyle(.secondary)
-            } else {
-                Button("Deny") { onAnswer(false) }
-                Button("Allow") { onAnswer(true) }
-                    .buttonStyle(.borderedProminent)
+            Text(verbatim: permission.title)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            Text("The Runtime may have omitted details of this action.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Spacer(minLength: 0)
+                if isAnswerSent {
+                    Label("Answer sent", systemImage: "paperplane").foregroundStyle(.secondary)
+                } else {
+                    Button("Deny", systemImage: "xmark") { onAnswer(false) }
+                    Button("Allow", systemImage: "checkmark") { onAnswer(true) }
+                        .buttonStyle(.borderedProminent)
+                }
             }
+            .labelStyle(.titleAndIcon)
+            .frame(minHeight: 26)
         }
-        .padding(10)
-        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        .padding(12)
+        .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.orange.opacity(0.45)))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Permission request: \(permission.title)")
+        .accessibilityLabel("Permission request")
     }
 }
