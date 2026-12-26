@@ -134,8 +134,8 @@ not open or delete its files; the ADR lists them.
 `make check` enforces the rules for Gnostic and PositronicKit imports under `Sources`. It does not
 read `Tests`.
 
-**Pin:** Yakamoz pins Gnostic commit `b4c7aa533f24b8397414b3f1415d0a0d553522d0` (protocol major 3),
-because Gnostic 0.5.0 is unreleased (ADR 0004, #42). Run the same Gnostic version on every
+**Pin:** Yakamoz pins Gnostic 0.5.0-rc.1 (protocol major 3, ADR 0004, #42).
+Run the same Gnostic version on every
 participant of a network. Objects from any other protocol major stay listed, marked incompatible,
 with the reason shown.
 

@@ -6,9 +6,9 @@ framing in [ADR 0002](0002-embed-gnosticcore-consumer-client.md). The rest of AD
 stands: Yakamoz embeds the public Gnostic client libraries and acts strictly as a consumer.
 
 The client targets Gnostic's 0.5 contract (protocol major 3), which replaces the Ascendant
-with Timelines, Runtime instances, Sessions, and Projects. Gnostic 0.5.0 is not released, so
-Yakamoz pins Gnostic commit `b4c7aa533f24b8397414b3f1415d0a0d553522d0` by revision. When 0.5.0
-ships, Yakamoz returns to an exact-version pin (#42).
+with Timelines, Runtime instances, Sessions, and Projects. The release of 0.5.0-rc.1
+ended the temporary revision pin. Yakamoz now requires that exact version until #42
+moves it to the final 0.5.0 release.
 
 ## Considered options
 

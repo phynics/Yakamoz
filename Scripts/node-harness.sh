@@ -68,7 +68,7 @@ def timeline(suffix, title, runtime):
 
 json.dump({
     "schemaVersion": 2,
-    "broker": {"host": "127.0.0.1", "port": int(port), "namespace": "yakamoz-e2e"},
+    "broker": {"transport": "mqtt", "host": "127.0.0.1", "port": int(port), "namespace": "yakamoz-e2e"},
     "node": {"id": identifier("a0"), "kind": "node", "approvalMode": "auto", "logLevel": "info"},
     "runtimeInstances": [
         runtime("a1", "Fixture Agent", "b1"),

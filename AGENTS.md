@@ -72,9 +72,9 @@ the one test exception; its mapping tests are offline). No file imports a `Posit
 Gnostic brings that package along for its Nodes. Match a file's existing test framework; don't mix
 within a file.
 
-Dependencies resolve from released versions, never from a local path. `Gnostic` 0.5.0 is
-unreleased, so `Gnostic` may use a `revision:` pin until it ships (#42, ADR 0004). It is pinned to
-commit `b4c7aa533f24b8397414b3f1415d0a0d553522d0` (protocol major 3). To develop against an
+Dependencies resolve from exact releases or version ranges, never from a local path or a
+revision. Gnostic is pinned to 0.5.0-rc.1 (protocol major 3, #42, ADR 0004).
+To develop against an
 unreleased Gnostic change, use an Xcode local package override in your working copy only; do not
 commit a path dependency. Moving the pin is work with its own issue.
 
