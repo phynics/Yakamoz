@@ -6,11 +6,11 @@ import Foundation
 /// single state the UI shows, most severe first: incompatible beats offline beats
 /// degraded. Free of SwiftUI; the app maps each case to a colour and symbol.
 public enum NetworkEntityStatus: Equatable, Sendable {
-    /// Advertised and usable.
+    /// Available and usable.
     case live
     /// Advertised, but its backend or effective status says it cannot serve right now.
     case degraded(String)
-    /// No longer advertised; retained only because the user opened it.
+    /// No longer available, retained because the user opened it.
     case offline
     /// Advertises a protocol major this client does not support.
     case incompatible(protocolMajor: Int?)
@@ -33,7 +33,7 @@ public enum NetworkEntityStatus: Equatable, Sendable {
         case let .degraded(reason):
             reason
         case .offline:
-            "No longer advertised on the network. It reappears when its Node advertises it again."
+            "The Node no longer offers this item on the network."
         case let .incompatible(major):
             Self.incompatibilityReason(major: major)
         }
@@ -120,7 +120,7 @@ public enum NetworkChatAvailability: Equatable, Sendable {
         case .incompatible:
             return .blocked(reason: status.explanation ?? "This timeline is incompatible.")
         case .offline:
-            return .blocked(reason: "This timeline is offline. Messages can be sent once its Node advertises it again.")
+            return .blocked(reason: "This Timeline is offline. You can send messages when its Node offers it again.")
         case .live, .degraded:
             break
         }

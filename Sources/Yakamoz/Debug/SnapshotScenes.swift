@@ -10,6 +10,13 @@ struct SnapshotScene {
     let view: @MainActor () async -> AnyView
 
     static let all: [SnapshotScene] = [
+        SnapshotScene(name: "sidebar-incomplete", size: CGSize(width: 280, height: 500)) {
+            let transport = FixtureNetworkTransport(objects: objects, page: .init(entries: []))
+            transport.failsTimelineList = true
+            let session = await Self.session(transport)
+            for _ in 0..<100 where !session.hasIncompleteTimelineList { try? await Task.sleep(for: .milliseconds(10)) }
+            return sidebar(session, transport: transport)
+        },
         SnapshotScene(name: "chat-running") { await chat(running) },
         SnapshotScene(name: "chat-answer-sent") {
             let model = NetworkTimelineModel(timelineID: timelineKey.objectID, transport: running)
@@ -90,6 +97,12 @@ struct SnapshotScene {
     ]
 
     // MARK: - Fixtures
+
+    private static func sidebar(_ session: NetworkClientSession, transport: FixtureNetworkTransport) -> AnyView {
+        AnyView(List { NetworkSidebarSection(
+            session: session, timelines: NetworkTimelineStore(transport: transport), dialogs: NetworkTimelineDialogs()
+        ) }.listStyle(.sidebar))
+    }
 
     private static let provider = "node.fixture"
     private static let runtimeID = UUID(uuidString: "00000000-0000-4000-8000-0000000000A1")!
@@ -186,6 +199,12 @@ struct SnapshotScene {
             transport: transport
         )
         await session.start()
+        // The events stream publishes independently of start(). Capture the complete
+        // fixture before building scenes that take a value snapshot of the catalog.
+        for _ in 0..<100 where session.catalog.keys.count < transport.objects.count {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        precondition(session.catalog.keys.count == transport.objects.count, "Incomplete snapshot catalog")
         return session
     }
 

@@ -49,11 +49,23 @@ struct NetworkDetailView: View {
         let openTimeline: (NetworkObjectKey) -> Void = { selection = .timeline($0) }
         switch network {
         case let .timeline(key):
-            NetworkChatView(key: key, session: session, model: timelines.model(for: key.objectID))
-                // Not the whole key: a restarted Node offers the same Timeline under a new
-                // provider ID, and the view must keep the draft.
-                .id(key.objectID)
-                .onChange(of: session.currentKey(for: key)) { openTimeline($1) }
+            Group {
+                if session.ambiguousTimelineIDs.contains(key.objectID) {
+                    ContentUnavailableView(
+                        "Timeline ID Conflict", systemImage: "exclamationmark.triangle",
+                        description: Text("More than one Node offers this Timeline ID. Try again when only one Node offers it.")
+                    )
+                } else if session.object(for: key) == nil {
+                    ContentUnavailableView("Timeline Unavailable", systemImage: "wifi.slash")
+                } else {
+                    NetworkChatView(
+                        key: key, session: session, model: timelines.model(for: key.objectID)
+                    )
+                    // Preserve the draft when a restarted Node changes provider ID.
+                    .id(key.objectID)
+                }
+            }
+            .onChange(of: session.currentKey(for: key)) { openTimeline($1) }
         case let .runtime(key):
             NetworkRuntimeDetailView(key: key, session: session, onOpenTimeline: openTimeline)
                 .onChange(of: session.currentKey(for: key)) { selection = .runtime($1) }

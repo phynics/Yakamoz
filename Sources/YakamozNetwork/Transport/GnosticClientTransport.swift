@@ -106,6 +106,12 @@ public protocol GnosticClientTransport: Sendable {
     /// - Throws: ``GnosticTransportError`` when no session is running.
     func discover() async throws
 
+    /// Block UUID-only operations when the complete list reveals a second owner.
+    @MainActor func setAmbiguousTimelineIDs(_ ids: Set<UUID>)
+
+    /// Every Timeline of this Node, including those outside its advertisement limit.
+    func listTimelines(on node: NetworkProvenance) async throws -> [NetworkTimelineRef]
+
     /// Observes catalog changes and connection loss for the lifetime of the transport.
     ///
     /// Every call returns a new stream and ends the previous one, so a stopped session can

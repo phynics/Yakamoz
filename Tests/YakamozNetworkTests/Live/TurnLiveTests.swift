@@ -143,6 +143,44 @@ struct TurnLiveTests {
         #expect(second.turns[0].segments == answer)
     }
 
+    @Test func `opens a listed Timeline outside the advertisement limit and answers while another runs`() async throws {
+        let transport = LiveGnosticClientTransport()
+        let session = NetworkClientSession(configuration: HarnessNode.configuration(), transport: transport)
+        await session.start()
+        try await eventually("all Timelines", limit: .seconds(20)) {
+            session.catalog.timelines.count >= 67
+        }
+        // The Node breaks ties between equally old Timelines by wire object ID.
+        // Select a genuinely unadvertised fixture, independent of that ordering.
+        let hidden = session.catalog.timelines.values.filter {
+            $0.title.hasPrefix("Older ") && !session.catalog.isAdvertised($0.key)
+        }
+        let key = try #require(hidden.min { $0.key.description < $1.key.description }?.key)
+        let oldest = key.objectID
+        #expect(!session.catalog.isAdvertised(key))
+        #expect(session.isLive(key))
+        let store = NetworkTimelineStore(transport: transport)
+        let asking = store.model(for: oldest)
+        await asking.loadNewest()
+        #expect(asking.hasLoadedHistory)
+        try await transport.renameTimeline(oldest, to: "Earlier work")
+        let other = store.model(for: try await newTimeline(transport))
+        other.send("[fixture:wait]")
+        asking.send("ask me here")
+        try await eventually("the request", limit: .seconds(15)) {
+            asking.turns.last?.pendingPermissions.isEmpty == false
+        }
+        let turn = try #require(asking.turns.last)
+        let request = try #require(turn.pendingPermissions.first)
+        #expect(other.isBusy)
+        await asking.answer(request, in: turn.id, approved: true)
+        if let id = other.turns.last?.id { await other.cancel(id) }
+        try await eventually("both Turns", limit: .seconds(25)) { !other.isBusy && !asking.isBusy }
+        #expect(asking.turns.last?.phase == .ended(.completed))
+        #expect(session.catalog.timelines.values.filter { $0.key.objectID == oldest }.count == 1)
+        await session.stop()
+    }
+
     @Test func `answers a permission request`() async throws {
         let transport = try await client()
         let model = model(transport, HarnessNode.askingTimelineID)

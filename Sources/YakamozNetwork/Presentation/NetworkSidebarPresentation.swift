@@ -32,6 +32,7 @@ public struct NetworkTimelineItem: Identifiable, Equatable, Sendable {
     /// The Runtime name, and the Node when more than one Node is on the network.
     public let subtitle: String
     public let status: NetworkEntityStatus
+    public let isAmbiguous: Bool
 
     public var id: NetworkObjectKey { timeline.key }
 }
@@ -56,10 +57,15 @@ public struct NetworkSidebarContent: Equatable, Sendable {
 
         let offlineKeys = Set(offline.keys)
         let nodeCount = Set(catalog.keys.map(\.providerID)).count
+        let conflicts = catalog.ambiguousTimelineIDs
         timelines = all.sortedTimelines.map { timeline in
             let runtime = all.runtime(for: timeline)
             let name = runtime?.name ?? "No Runtime"
             var status = NetworkEntityStatus.of(timeline, isOffline: offlineKeys.contains(timeline.key))
+            let isAmbiguous = conflicts.contains(timeline.key.objectID)
+            if status == .live, isAmbiguous {
+                status = .degraded("More than one Node offers this Timeline ID.")
+            }
             if status == .live, runtime.map({ offlineKeys.contains($0.key) }) ?? true {
                 status = .degraded("The Runtime of this Timeline is not on the network, so it cannot run Turns.")
             }
@@ -67,7 +73,8 @@ public struct NetworkSidebarContent: Equatable, Sendable {
                 timeline: timeline,
                 runtime: runtime,
                 subtitle: nodeCount > 1 ? "\(name) · \(timeline.provenance.displayName)" : name,
-                status: status
+                status: status,
+                isAmbiguous: isAmbiguous
             )
         }
         runtimes = all.sortedRuntimes

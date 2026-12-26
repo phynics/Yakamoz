@@ -26,6 +26,9 @@ struct NetworkWorkspaceMenu: View {
     var body: some View {
         let content = NetworkWorkspaceMenuContent(catalog: session.catalog, attachedIDs: attachedIDs)
         Menu {
+            if !session.catalog.isAdvertised(timelineKey) {
+                Text("Workspaces on other Nodes require this Timeline to be advertised.")
+            }
             if content.attached.isEmpty, content.available.isEmpty {
                 Text("No network workspaces advertised")
             }
@@ -67,7 +70,7 @@ struct NetworkWorkspaceMenu: View {
                     .labelStyle(.titleAndIcon)
             }
         }
-        .disabled(isWorking)
+        .disabled(isWorking || session.ambiguousTimelineIDs.contains(timelineKey.objectID))
         .help(content.attached.isEmpty
             ? "Attach a network workspace to this timeline"
             : "\(content.attached.count) network workspace\(content.attached.count == 1 ? "" : "s") attached")

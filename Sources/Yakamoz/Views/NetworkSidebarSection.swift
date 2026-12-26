@@ -38,7 +38,9 @@ struct NetworkSidebarSection: View {
                         .foregroundStyle(.secondary)
                 }
             case .online:
-                if content.timelines.isEmpty {
+                if session.hasIncompleteTimelineList {
+                    statusRow("Some Timelines may be missing. Refresh to try again.", systemImage: "exclamationmark.triangle")
+                } else if content.timelines.isEmpty {
                     statusRow("No Timelines on this network yet.", systemImage: "antenna.radiowaves.left.and.right.slash")
                 }
                 ForEach(content.timelines) { item in
@@ -47,7 +49,7 @@ struct NetworkSidebarSection: View {
                             Button("Rename…") {
                                 dialogs.rename(item.timeline)
                             }
-                            .disabled(item.status == .offline)
+                            .disabled(!session.canEditTimeline(item.id))
                             closeButton(.timeline(item.id))
                         }
                         .tag(NetworkSidebarSelection.timeline(item.id))
@@ -132,6 +134,7 @@ struct NetworkSidebarSection: View {
 
     private func statusRow(_ text: String, systemImage: String) -> some View {
         Label(text, systemImage: systemImage)
+            .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
             .font(.callout)
             .foregroundStyle(.secondary)
     }

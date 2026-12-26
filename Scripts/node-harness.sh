@@ -74,7 +74,10 @@ json.dump({
         runtime("a1", "Fixture Agent", "b1"),
         runtime("a3", "Asking Agent", "b3", GNOSTIC_ACP_FIXTURE_PERMISSION="1"),
     ],
-    "timelines": [timeline("b1", "Fixture Timeline", "a1"), timeline("b3", "Asking Timeline", "a3")],
+    # More than either transport advertises. Each overflow candidate asks for permission.
+    "timelines": [
+        timeline(f"{i:02x}", f"Older {i}", "a3") for i in range(1, 66)
+    ] + [timeline("b1", "Fixture Timeline", "a1"), timeline("b3", "Asking Timeline", "a3")],
     "workspaces": [{"id": identifier("c1"), "kind": "filesystem", "name": "Fixture files", "uri": f"{run}/workspace"}],
 }, open(path, "w"), indent=2)
 PY

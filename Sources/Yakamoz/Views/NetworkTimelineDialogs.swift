@@ -61,6 +61,8 @@ struct NetworkTimelineDialogsView: View {
         let title = dialogs.newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, title != timeline.title else { return }
         Task {
+            // The selected owner can leave while the rename alert is open.
+            guard session.canEditTimeline(timeline.key) else { return }
             do {
                 try await actions.renameTimeline(timeline.key.objectID, to: title)
             } catch {

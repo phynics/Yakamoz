@@ -25,6 +25,11 @@ struct NetworkChatView: View {
         timeline.flatMap { session.catalog.runtime(for: $0) }
     }
 
+    private struct HistorySource: Equatable {
+        let key: NetworkObjectKey
+        let availability: NetworkChatAvailability
+    }
+
     private var availability: NetworkChatAvailability {
         guard let timeline else { return .blocked(reason: "This timeline is no longer on the network.") }
         return .resolve(
@@ -88,7 +93,7 @@ struct NetworkChatView: View {
         }
         .onChange(of: coordinator.toggleInspectorToken) { isInspectorOpen.toggle() }
         // Runs again when the Timeline or its Runtime comes back, which also finds a lost Turn.
-        .task(id: availability) {
+        .task(id: HistorySource(key: key, availability: availability)) {
             session.openSession(key)
             if availability.canReadHistory { await model.refresh() }
         }

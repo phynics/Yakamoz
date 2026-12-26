@@ -258,7 +258,9 @@ public final class NetworkTimelineModel {
         _ update: (inout NetworkHistory, NetworkHistoryPage) -> Void
     ) async -> Bool {
         do {
+            guard !isDetached else { return false }
             let page = try await transport.history(timelineID: timelineID, from: anchor)
+            guard !isDetached else { return false }
             update(&history, page)
             recorded.formUnion(page.entries.map(\.clientTurnID))
             hasLoadedHistory = true
@@ -293,6 +295,7 @@ public final class NetworkTimelineModel {
     /// Returns `false` when the message is too long.
     @discardableResult
     public func send(_ prompt: String) -> Bool {
+        guard !isDetached else { return false }
         let bytes = prompt.utf8.count
         guard bytes <= transport.maximumPromptBytes else {
             actionError = NetworkCallError(
@@ -310,7 +313,7 @@ public final class NetworkTimelineModel {
     /// Sends a refused Turn again, or looks for a lost one. Both use the same Turn ID, so
     /// the Node never runs the work twice.
     public func retry(_ turnID: String) {
-        guard tasks[turnID] == nil, let turn = followed[turnID] else { return }
+        guard !isDetached, tasks[turnID] == nil, let turn = followed[turnID] else { return }
         switch turn.end {
         case .refused:
             // The Node knows nothing of it, so it starts as a new Turn at the end.
@@ -331,7 +334,7 @@ public final class NetworkTimelineModel {
     /// The Node also answers `false` when it did not admit the Turn yet, so without an outcome
     /// the stop stays pending: it is sent again, and the message is not.
     public func cancel(_ turnID: String) async {
-        guard let sendID = followed[turnID]?.sendID, followed[turnID]?.isStopping == false else { return }
+        guard !isDetached, let sendID = followed[turnID]?.sendID, followed[turnID]?.isStopping == false else { return }
         actionError = nil
         followed[turnID]?.isStopping = true
         followed[turnID]?.isStopPending = true
@@ -344,7 +347,7 @@ public final class NetworkTimelineModel {
         }
         // The user can send a refused message again while the call runs, and a repeated stop can
         // be accepted first.
-        guard followed[turnID]?.sendID == sendID, followed[turnID]?.isStopPending == true else { return }
+        guard !isDetached, followed[turnID]?.sendID == sendID, followed[turnID]?.isStopPending == true else { return }
         if isAccepted, tasks[turnID] != nil {
             followed[turnID]?.isStopPending = false
             return
@@ -362,7 +365,7 @@ public final class NetworkTimelineModel {
     /// Sends a pending stop again until the Node accepts it. After the runner gave up, it goes on
     /// for ``lateStopLimit``.
     private func repeatStop(_ turnID: String) {
-        guard stopTasks[turnID] == nil, followed[turnID]?.isStopPending == true else { return }
+        guard !isDetached, stopTasks[turnID] == nil, followed[turnID]?.isStopPending == true else { return }
         stopTasks[turnID] = Task { [weak self, stopRepeatDelay, lateStopLimit] in
             var giveUp: ContinuousClock.Instant?
             repeat {

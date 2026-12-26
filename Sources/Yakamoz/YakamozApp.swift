@@ -60,9 +60,12 @@ struct YakamozApp: App {
         // Invalid settings give a session that is off. The settings pane shows what is wrong.
         let configuration = settings.configuration(secrets: secrets)
         transport = LiveGnosticClientTransport()
-        session = NetworkClientSession(configuration: configuration, transport: transport)
         timelines = NetworkTimelineStore(transport: transport)
         workspaceController = NetworkWorkspaceController(transport: transport)
+        session = NetworkClientSession(
+            configuration: configuration, transport: transport,
+            onTimelineConflict: timelines.close
+        )
 
         // Begin observing transport events and connect if the pane is enabled.
         Task { [session] in await session.start() }
