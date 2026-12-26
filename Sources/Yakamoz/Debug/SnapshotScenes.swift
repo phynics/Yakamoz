@@ -16,6 +16,10 @@ struct SnapshotScene {
         SnapshotScene(name: "welcome-zenoh") {
             AnyView(NetworkWelcomeView(session: offline))
         },
+        SnapshotScene(name: "welcome-online-empty") {
+            let transport = FixtureNetworkTransport(objects: [objects[0]], page: .init(entries: []))
+            return AnyView(NetworkWelcomeView(session: await Self.session(transport)))
+        },
         SnapshotScene(name: "sidebar-offline", size: CGSize(width: 280, height: 320)) {
             sidebar(offline, transport: running)
         },

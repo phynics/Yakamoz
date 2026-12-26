@@ -69,6 +69,7 @@ struct NewTimelineSheet: View {
                     form.cancel()
                     dismiss()
                 }
+                .keyboardShortcut(.cancelAction)
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button(form.duplicateWarning == nil ? "Create" : "Create Again") {
@@ -78,6 +79,7 @@ struct NewTimelineSheet: View {
                         dismiss()
                     }
                 }
+                .keyboardShortcut(.defaultAction)
                 .disabled(!form.canCreate)
             }
         }

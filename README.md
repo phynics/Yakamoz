@@ -73,8 +73,8 @@ harness.
 
 ## Using Yakamoz
 
-**Connect.** Open **Settings** (⌘,) and turn on **Connect to a Gnostic network**.
-Enter the host, port and namespace, then press **Reconnect** to apply changes.
+**Connect.** Open **Settings** (⌘,), enter the host, port and namespace, then turn on
+**Connect to a Gnostic network**. Use **Reconnect** to apply changes to a live connection.
 New installations on Apple Silicon use Zenoh (port 7447), the default for Gnostic 0.5 Nodes.
 **Anyone who can reach this Zenoh router can read the Timelines.** Use a trusted network.
 Yakamoz sends no username or password to Zenoh.

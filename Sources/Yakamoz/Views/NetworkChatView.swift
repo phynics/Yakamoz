@@ -14,6 +14,7 @@ struct NetworkChatView: View {
     @Environment(\.networkInspection) private var inspection
     @Environment(\.uiCoordinator) private var coordinator
     @SceneStorage("networkInspector.isOpen") private var isInspectorOpen = false
+    var focusRequest: Binding<UUID?> = .constant(nil)
     @State private var sendFocusToken = 0
 
     private var timeline: NetworkTimelineRef? {
@@ -81,6 +82,12 @@ struct NetworkChatView: View {
                 disabledReason: notice?.reason,
                 maximumPromptBytes: model.maximumPromptBytes
             )
+        }
+        .onChange(of: focusRequest.wrappedValue, initial: true) { _, request in
+            if request != nil {
+                focusRequest.wrappedValue = nil
+                sendFocusToken += 1
+            }
         }
         .navigationTitle(timeline?.title ?? "Timeline")
         .navigationSubtitle(NetworkSidebarContent(catalog: session.catalog, openSessions: session.openSessions)

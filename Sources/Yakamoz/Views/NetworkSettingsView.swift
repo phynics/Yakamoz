@@ -83,7 +83,6 @@ struct NetworkSettingsView: View {
                 }
             }
         }
-        .disabled(!settings.isEnabled)
     }
 
     // MARK: - Credentials
@@ -125,7 +124,6 @@ struct NetworkSettingsView: View {
                     .foregroundStyle(.red)
             }
         }
-        .disabled(!settings.isEnabled)
     }
 
     // MARK: - Status

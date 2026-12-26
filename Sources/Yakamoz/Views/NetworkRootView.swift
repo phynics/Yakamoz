@@ -7,6 +7,13 @@ struct NetworkRootView: View {
     let timelines: NetworkTimelineStore
     let actions: any NetworkTimelineActions
 
+    @State private var focusRequest: UUID?
+
+    private var selectedTimeline: NetworkObjectKey? {
+        if case let .timeline(key) = selection { return key }
+        return nil
+    }
+
     @State private var selection: NetworkSidebarSelection?
     @State private var dialogs = NetworkTimelineDialogs()
 
@@ -15,18 +22,28 @@ struct NetworkRootView: View {
             List(selection: $selection) {
                 NetworkSidebarSection(session: session, timelines: timelines, dialogs: dialogs)
             }
+            .onKeyPress(.return) {
+                guard selectedTimeline != nil else { return .ignored }
+                focusRequest = UUID()
+                return .handled
+            }
             .background {
                 NetworkTimelineDialogsView(
-                    dialogs: dialogs, session: session, actions: actions, onOpen: { selection = .timeline($0) }
+                    dialogs: dialogs, session: session, actions: actions, onOpen: { selection = .timeline($0); focusRequest = UUID() }
                 )
             }
             .navigationTitle("Yakamoz")
             .navigationSplitViewColumnWidth(min: 220, ideal: 280)
         } detail: {
-            if let selection {
-                NetworkDetailView(network: selection, session: session, timelines: timelines, selection: $selection)
-            } else {
-                NetworkWelcomeView(session: session)
+            Group {
+                if let selection {
+                    NetworkDetailView(
+                        network: selection, session: session, timelines: timelines, selection: $selection,
+                        focusRequest: $focusRequest
+                    )
+                } else {
+                    NetworkWelcomeView(session: session) { dialogs.isCreating = true }
+                }
             }
         }
         // Close detaches the model that the windows share, so each of them must leave it.
@@ -42,6 +59,8 @@ struct NetworkDetailView: View {
     let session: NetworkClientSession
     let timelines: NetworkTimelineStore
     @Binding var selection: NetworkSidebarSelection?
+
+    @Binding var focusRequest: UUID?
 
     /// Timelines open the network chat; Runtimes and Workspaces open detail surfaces whose
     /// timeline links route back through the sidebar selection.
@@ -59,7 +78,8 @@ struct NetworkDetailView: View {
                     ContentUnavailableView("Timeline Unavailable", systemImage: "wifi.slash")
                 } else {
                     NetworkChatView(
-                        key: key, session: session, model: timelines.model(for: key.objectID)
+                        key: key, session: session, model: timelines.model(for: key.objectID),
+                        focusRequest: $focusRequest
                     )
                     // Preserve the draft when a restarted Node changes provider ID.
                     .id(key.objectID)
@@ -79,6 +99,7 @@ struct NetworkDetailView: View {
 /// Shown when nothing is selected: the next step to reach a Timeline.
 struct NetworkWelcomeView: View {
     let session: NetworkClientSession
+    var create: () -> Void = {}
 
     var body: some View {
         switch session.state {
@@ -107,11 +128,16 @@ struct NetworkWelcomeView: View {
                 SettingsLink { Text("Settings…") }
             }
         case .online:
-            ContentUnavailableView(
-                "No Timeline Selected",
-                systemImage: "bubble.left.and.bubble.right",
-                description: Text("Choose a Timeline in the sidebar, or create one with the plus button.")
-            )
+            let empty = session.catalog.timelines.isEmpty
+            ContentUnavailableView {
+                Label(empty ? "No Timelines Yet" : "No Timeline Selected", systemImage: "bubble.left.and.bubble.right")
+            } description: {
+                Text(empty ? "Create a Timeline on an available Runtime." : "Choose a Timeline in the sidebar.")
+            } actions: {
+                if session.canCreateTimeline {
+                    Button("New Timeline…", action: create).buttonStyle(.borderedProminent)
+                }
+            }
         }
     }
 }

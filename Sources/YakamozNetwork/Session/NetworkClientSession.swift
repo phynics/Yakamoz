@@ -206,6 +206,8 @@ public final class NetworkClientSession {
         catalog.sortedRuntimes.filter(\.compatibility.isCompatible)
     }
 
+    public var canCreateTimeline: Bool { state.isOnline && !usableRuntimes.isEmpty }
+
     /// Rename requires a live operating Runtime. Workspace changes only need the Timeline.
     public func canEditTimeline(_ key: NetworkObjectKey) -> Bool {
         guard state.isOnline, !ambiguousTimelineIDs.contains(key.objectID),

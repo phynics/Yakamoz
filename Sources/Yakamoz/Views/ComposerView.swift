@@ -78,7 +78,7 @@ struct ComposerView: View {
             // A disabled field loses the focus, so a running Turn only blocks the sending.
             .disabled(isDisabled)
             .accessibilityLabel("Message composer")
-            .onAppear { isComposerFocused = true }
+            .onAppear { isComposerFocused = focusToken > 0 }
             .onChange(of: focusToken) { _, _ in isComposerFocused = true }
     }
 
