@@ -37,7 +37,6 @@ struct NetworkAttentionView: View {
             .padding(24)
             .frame(maxWidth: .infinity)
         }
-        .navigationTitle("Attention")
         .onChange(of: page.approvals.map(\.id), initial: true) { _, ids in
             if ids.isEmpty {
                 slots = []

@@ -30,7 +30,6 @@ struct NetworkPage: View {
                     }
                 }
         }
-        .navigationTitle("Network")
     }
 
     private var page: some View {

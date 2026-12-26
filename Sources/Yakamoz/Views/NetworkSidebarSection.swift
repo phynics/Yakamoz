@@ -12,6 +12,7 @@ struct NetworkSidebar: View {
     @Binding var selection: NetworkSidebarSelection?
     @Binding var filterRequest: UUID?
     @State var filter = ""
+    var openBeside: (NetworkObjectKey) -> Void = { _ in }
     let focusComposer: () -> Void
     @FocusState private var filtering: Bool
 
@@ -32,7 +33,7 @@ struct NetworkSidebar: View {
         VStack(spacing: 0) {
             List(selection: listSelection) {
                 NetworkSidebarSection(session: session, timelines: timelines, dialogs: dialogs, reports: reports,
-                                      groupedByNode: groupedByNode, filter: filter)
+                                      groupedByNode: groupedByNode, filter: filter, primary: selection?.key, openBeside: openBeside)
             }
             .listStyle(.sidebar)
             .onKeyPress(.return) {
@@ -95,6 +96,8 @@ struct NetworkSidebarSection: View {
     var reports: NetworkNodeReports?
     var groupedByNode = false
     var filter = ""
+    var primary: NetworkObjectKey?
+    var openBeside: (NetworkObjectKey) -> Void = { _ in }
 
     private var content: NetworkSidebarContent {
         NetworkSidebarContent(catalog: session.catalog, openSessions: session.openSessions)
@@ -197,6 +200,8 @@ struct NetworkSidebarSection: View {
         NetworkTimelineRow(item: item, activity: timelines.activity(for: item), startedAt: timelines.runningSince(item),
                            groupedByNode: groupedByNode)
             .contextMenu {
+                Button("Open Beside") { openBeside(item.id) }.disabled(primary?.objectID == item.id.objectID)
+                Button("Copy Timeline ID") { copyNetworkValue(item.id.objectID.uuidString) }
                 Button("Open in New Window") { openWindow(value: TimelineWindow(key: item.id)) }
                 Button("Rename…") { dialogs.rename(item.timeline) }
                     .disabled(!session.canEditTimeline(item.id))

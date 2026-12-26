@@ -110,6 +110,12 @@ struct SnapshotScene {
                 transport: running
             )))
         },
+        SnapshotScene(name: "window-two-timelines", size: CGSize(width: 1250, height: 830)) {
+            await twoTimelines(sidebarWidth: 260)
+        },
+        SnapshotScene(name: "window-two-timelines-narrow", size: CGSize(width: 721, height: 830)) {
+            await twoTimelines(sidebarWidth: 0)
+        },
         SnapshotScene(name: "window", size: CGSize(width: 960, height: 620)) {
             // cacheDisplay cannot composite the sidebar material of a hidden
             // NavigationSplitView. Draw the actual panes without that material.
@@ -193,6 +199,45 @@ struct SnapshotScene {
             text: .constant(text), isSending: false, onSend: {}, onCancel: {},
             isDisabled: reason != nil, disabledReason: reason, maximumPromptBytes: 100
         ))
+    }
+
+    private static func twoTimelines(sidebarWidth: CGFloat) async -> AnyView {
+        let key = NetworkObjectKey(objectID: UUID(), providerID: provider)
+        let release = NetworkTimelineRef(
+            key: key, title: "Prepare release", isArchived: false, isPrivate: false, runtimeInstanceID: runtimeID,
+            attachedWorkspaceIDs: [], provenance: .init(providerID: provider), compatibility: compatible
+        )
+        let objects = Self.objects + [.timeline(release)]
+        let left = FixtureNetworkTransport(objects: objects, page: detailed.page, runningUpdates: detailed.runningUpdates)
+        let right = FixtureNetworkTransport(objects: objects, page: .init(entries: [
+            entry("notes", .prompt("What should we include in the release notes?")),
+            entry("notes", .answer("Start with **Network**. You can now see which Nodes are healthy and which Runtimes need attention.\n\n- Group Timelines by Node.\n- Find a Workspace with Quick Open.\n- Compare two Timelines side by side.")),
+            entry("notes", .outcome(.completed))
+        ]))
+        let session = await Self.session(left)
+        let store = NetworkTimelineStore(transport: left)
+        let first = store.model(for: timelineKey.objectID)
+        let second = NetworkTimelineModel(timelineID: key.objectID, transport: right)
+        await loadFixture(left, into: first)
+        await loadFixture(right, into: second)
+        second.draft = "Add a note about approvals."
+        return AnyView(HStack(spacing: 0) {
+            if sidebarWidth > 0 {
+                // A hidden sidebar's selection material draws solid black in cacheDisplay (#74).
+                // Leave the sample list unselected. Both panes still show their actual headers.
+                NetworkSidebar(session: session, timelines: store, dialogs: .init(), groupedByNode: false,
+                               selection: .constant(nil), filterRequest: .constant(nil), focusComposer: {})
+                    .frame(width: sidebarWidth)
+                Divider()
+            }
+            NetworkPane(isSplit: true, isActive: false, activate: {}) {
+                NetworkChatView(key: timelineKey, session: session, model: first, split: true)
+            }
+            Divider()
+            NetworkPane(isSplit: true, isActive: true, activate: {}) {
+                NetworkChatView(key: key, session: session, model: second, pane: .second, split: true)
+            }
+        }.environment(\.networkWorkspaceController, NetworkWorkspaceController(transport: left)))
     }
 
     private static func inspector(_ tab: InspectorTab) async -> AnyView {

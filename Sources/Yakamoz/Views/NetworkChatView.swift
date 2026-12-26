@@ -9,6 +9,9 @@ struct NetworkChatView: View {
     let key: NetworkObjectKey
     let session: NetworkClientSession
     let model: NetworkTimelineModel
+    var pane: NetworkPanes.Pane = .first
+    var split = false
+    var activate: () -> Void = {}
 
     @Environment(\.networkWorkspaceController) private var workspaceController
     @State private var pendingAttach: NetworkWorkspaceRef?
@@ -71,10 +74,31 @@ struct NetworkChatView: View {
         )
     }
 
+    @ViewBuilder
     var body: some View {
-        @Bindable var model = model
+        if pane == .second {
+            chat.focusedSceneValue(\.besideCommands, commands)
+        } else {
+            chat.focusedSceneValue(\.timelineCommands, commands)
+        }
+    }
+
+    private var chat: some View {
         let notice = NetworkChatNotice(blocked: availability.reason, quarantined: model.history.isQuarantined, error: model.errorMessage)
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
+            if split {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(timeline?.title ?? "Timeline").font(.headline).lineLimit(1)
+                        Text(runtime?.name ?? "No Runtime").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 4)
+                    if let workspaceMenu { workspaceMenu.fixedSize() }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                Divider()
+            }
             if let notice {
                 switch notice {
                 case let .locked(reason):
@@ -91,7 +115,12 @@ struct NetworkChatView: View {
             content
             Divider()
             ComposerView(
-                text: $model.draft,
+                // A button in the other pane can be clicked without taking keyboard focus.
+                // A subsequent keystroke here should route commands back to this pane.
+                text: Binding(get: { model.draft }, set: { value in
+                    activate()
+                    model.draft = value
+                }),
                 isSending: runningTurn != nil,
                 isStopping: runningTurn?.isStopping == true,
                 onSend: send,
@@ -99,7 +128,7 @@ struct NetworkChatView: View {
                 focusToken: sendFocusToken,
                 isDisabled: isComposerDisabled,
                 disabledReason: notice?.reason,
-                maximumPromptBytes: model.maximumPromptBytes
+                maximumPromptBytes: model.maximumPromptBytes, onFocus: activate
             )
         }
         .onChange(of: focusRequest.wrappedValue, initial: true) { _, request in
@@ -108,15 +137,11 @@ struct NetworkChatView: View {
                 sendFocusToken += 1
             }
         }
-        .navigationTitle(timeline?.title ?? "Timeline")
-        .navigationSubtitle(NetworkSidebarContent(catalog: session.catalog, openSessions: session.openSessions)
-            .timelines.first { $0.id == key }?.subtitle ?? "")
         .toolbar {
-            if let workspaceMenu {
+            if !split, let workspaceMenu {
                 ToolbarItem(placement: .automatic) { workspaceMenu }
             }
         }
-        .focusedSceneValue(\.timelineCommands, commands)
         // Runs again when the Timeline or its Runtime comes back, which also finds a lost Turn.
         .task(id: HistorySource(key: key, availability: availability)) {
             session.openSession(key)
@@ -149,6 +174,7 @@ struct NetworkChatView: View {
     }
 
     private func send() {
+        activate()
         guard availability == .ready, model.sendDraft() else { return }
         sendFocusToken += 1
     }

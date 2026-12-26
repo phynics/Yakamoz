@@ -21,6 +21,7 @@ struct ComposerView: View {
     var disabledReason: String?
 
     let maximumPromptBytes: Int
+    var onFocus: () -> Void = {}
     private var size: NetworkDraftSize { NetworkDraftSize(text, limit: maximumPromptBytes) }
 
     @FocusState private var isComposerFocused: Bool
@@ -79,6 +80,7 @@ struct ComposerView: View {
             .disabled(isDisabled)
             .accessibilityLabel("Message composer")
             .onAppear { isComposerFocused = focusToken > 0 }
+            .onChange(of: isComposerFocused) { _, focused in if focused { onFocus() } }
             .onChange(of: focusToken) { _, _ in isComposerFocused = true }
     }
 

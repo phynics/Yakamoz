@@ -59,6 +59,33 @@ struct NetworkTimelineActivityTests {
         #expect(state(limited) == .limited)
     }
 
+    @Test func aDecisionInOnePaneLeavesTheOtherTurnAndDraftAlone() async throws {
+        let left = content.timelines[0], right = content.timelines[1]
+        var panes = NetworkPanes()
+        panes.select(.timeline(left.id))
+        panes.openBeside(right.id)
+        let first = try await start(left), second = try await start(right)
+        defer { store.reset() }
+        let other = store.model(for: right.id.objectID)
+        other.draft = "Next question"
+        transport.emit(.init(sequence: 1, permissions: [request("approval")]), for: first)
+        try await eventually("left pane request") { store.activity(for: left) == .waiting(answerSent: false) }
+        panes.activate(.first)
+        let target = try #require(panes.activeTimeline)
+        let model = store.model(for: target.objectID)
+        let permission = try #require(model.turns.last?.pendingPermissions.first)
+        await model.answer(permission, in: first, approved: true)
+        transport.emit(.init(sequence: 2, permissions: [request("approval", status: .selected)]), for: first)
+        try await eventually("decision") { store.activity(for: left) == .running }
+        panes.toggle()
+        panes.toggle()
+        let restored = try #require(panes.activeTimeline)
+        #expect(store.model(for: restored.objectID) === other)
+        #expect(other.draft == "Next question")
+        #expect(other.turns.last?.id == second && other.isBusy)
+        #expect(store.activity(for: right) == .running)
+    }
+
     @Test func `a Turn that ended while visible stays read and closing removes a mark`() async throws {
         let a = content.timelines[0], b = content.timelines[1]
         store.setVisibleTimeline(a.id.objectID, in: window)

@@ -118,7 +118,7 @@ final class ApprovalNotifications: NSObject, UNUserNotificationCenterDelegate {
             let right = order.firstIndex { $0 === rhs.window } ?? Int.max
             return left < right
         }
-        if let index = NetworkApprovalAlerts.window(for: key.objectID, frontToBack: targets.map(\.timelineID)) {
+        if let index = NetworkApprovalAlerts.window(for: key.objectID, frontToBack: targets.map { $0.secondID == key.objectID ? key.objectID : $0.timelineID }) {
             let target = targets[index]
             target.selection?.wrappedValue = .timeline(key)
             target.window?.makeKeyAndOrderFront(nil)
@@ -131,11 +131,13 @@ final class ApprovalNotifications: NSObject, UNUserNotificationCenterDelegate {
 /// Associates a selection with its actual window without retaining closed windows.
 struct ApprovalWindowLink: NSViewRepresentable {
     @Binding var selection: NetworkSidebarSelection?
+    var secondID: UUID?
     @Environment(\.approvalNotifications) private var notifications
     @Environment(\.openWindow) private var openWindow
 
     final class Target: NSView {
         var selection: Binding<NetworkSidebarSelection?>?
+        var secondID: UUID?
         var timelineID: UUID? {
             if case let .timeline(key) = selection?.wrappedValue { return key.objectID }
             return nil
@@ -150,6 +152,7 @@ struct ApprovalWindowLink: NSViewRepresentable {
 
     func updateNSView(_ target: Target, context: Context) {
         target.selection = $selection
+        target.secondID = secondID
     }
 }
 

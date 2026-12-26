@@ -129,7 +129,12 @@ Events can be dropped, and a truncated payload can hide the Timeline ID.
 holds messages and outcomes, but no tools, plans, or thoughts. No operation deletes a remote
 Timeline.
 
-Use **Open in New Window** on a Timeline to keep it visible while you work on another.
+Use **Open Beside** on a Timeline to compare it with the first pane. The sidebar changes
+the first pane. The line above a pane identifies the target of commands and the Inspector.
+The second pane can stay open while you visit Network or Attention. If space is tight,
+the Inspector closes to leave room for both panes. **Open in New Window** gives a Timeline
+its own window. The two views share drafts and Turn state.
+
 **Window → Merge All Windows** combines them into macOS tabs. Timeline commands act on the
 front window. Closing a Timeline removes it from every window that shares it.
 
@@ -140,6 +145,7 @@ front window. Closing a Timeline removes it from every window that shares it.
 | ⌘0 | Network |
 | ⌘1 | Attention |
 | ⌘F | Filter the sidebar |
+| ⌃⌘2 | Hide or reopen the second pane |
 | ⌘I | Toggle the inspector |
 | ⌥⌘1 / ⌥⌘2 | Show Status / Events |
 | ⌘L | Focus the composer |

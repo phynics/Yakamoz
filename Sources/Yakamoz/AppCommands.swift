@@ -16,6 +16,7 @@ struct WindowCommands: FocusedValueKey {
     typealias Value = Self
     let dialogs: NetworkTimelineDialogs
     let selectedTimeline: NetworkObjectKey?
+    let toggleSecond: (@MainActor () -> Void)?
     let inspect: @MainActor (InspectorTab?) -> Void
     let showNetwork: @MainActor () -> Void
     let reports: NetworkNodeReports
@@ -31,7 +32,16 @@ struct TimelineCommands: FocusedValueKey {
     let workspaceMenu: NetworkWorkspaceMenu?
 }
 
+private struct BesideCommands: FocusedValueKey {
+    typealias Value = TimelineCommands
+}
+
 extension FocusedValues {
+    var besideCommands: TimelineCommands? {
+        get { self[BesideCommands.self] }
+        set { self[BesideCommands.self] = newValue }
+    }
+
     var windowCommands: WindowCommands? {
         get { self[WindowCommands.self] }
         set { self[WindowCommands.self] = newValue }
@@ -52,7 +62,10 @@ struct YakamozCommands: Commands {
     @FocusedValue(\.windowCommands) private var window
     @FocusedValue(\.timelineCommands) private var chat
 
+    @FocusedValue(\.besideCommands) private var beside
+
     private var active: TimelineCommands? {
+        if let beside, window?.selectedTimeline == beside.key { return beside }
         guard let chat, window?.selectedTimeline == chat.key else { return nil }
         return chat
     }
@@ -83,6 +96,9 @@ struct YakamozCommands: Commands {
                 .keyboardShortcut("2", modifiers: [.command, .option])
                 .disabled(window == nil)
             Divider()
+            Button("Second Pane") { window?.toggleSecond?() }
+                .keyboardShortcut("2", modifiers: [.control, .command])
+                .disabled(window?.toggleSecond == nil)
             Toggle("Group by Node", isOn: $groupedByNode)
             Button("Filter Network") { window?.filterTimelines() }
                 .keyboardShortcut("f")
