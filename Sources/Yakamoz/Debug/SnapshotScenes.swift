@@ -110,6 +110,9 @@ struct SnapshotScene {
                 transport: running
             )))
         },
+        SnapshotScene(name: "window-restoring", size: CGSize(width: 640, height: 420)) {
+            AnyView(RestoringTimelinesView())
+        },
         SnapshotScene(name: "quick-open", size: CGSize(width: 510, height: 404)) {
             let transport = FixtureNetworkTransport(objects: objects + [.workspace(sampleWorkspace)],
                                                     page: running.page, runningUpdates: running.runningUpdates)

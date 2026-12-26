@@ -139,6 +139,10 @@ The second pane can stay open while you visit Network or Attention. If space is 
 the Inspector closes to leave room for both panes. **Open in New Window** gives a Timeline
 its own window. The two views share drafts and Turn state.
 
+When macOS restores a window, Yakamoz looks for its saved object IDs until the first
+discovery and Timeline lists finish. Choosing another destination ends the wait. Only
+IDs and window state are saved. Discussions, drafts, event payloads and searches stay in memory.
+
 **Window → Merge All Windows** combines them into macOS tabs. Timeline commands act on the
 front window. Closing a Timeline removes it from every window that shares it.
 

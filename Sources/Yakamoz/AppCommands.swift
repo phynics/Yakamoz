@@ -2,7 +2,7 @@ import SwiftUI
 import YakamozNetwork
 
 /// Each request opens a fresh window, even for a Timeline already on screen.
-/// Only the request identity participates in macOS window restoration.
+/// The Scene saves the current destinations. Never restore a stale launch request.
 struct TimelineWindow: Hashable, Codable {
     var id = UUID()
     var key: NetworkObjectKey?

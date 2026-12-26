@@ -19,7 +19,10 @@ public final class NetworkClientSession {
     public private(set) var catalog: NetworkCatalogState
     /// One request per provider until it leaves or the user asks for a refresh.
     @ObservationIgnored private var listRequests: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored private var loadingLists: Set<String> = []
+    private var loadingLists: Set<String> = []
+    private var discoveryReturned = false
+    /// An unadvertised Timeline can still arrive on the last page of a Node's list.
+    public var hasCompletedDiscovery: Bool { state.isOnline && discoveryReturned && loadingLists.isEmpty }
     private var incompleteLists: Set<String> = []
     public var hasIncompleteTimelineList: Bool { !incompleteLists.isEmpty }
 
@@ -426,12 +429,15 @@ public final class NetworkClientSession {
                     }
                     return
                 }
+                discoveryReturned = false
                 state = .online
                 do {
                     try await transport.discover()
                 } catch {
                     Log.network.error("network discover-on-start failed: \(error)")
                 }
+                guard generation == self.generation, state.isOnline else { return }
+                discoveryReturned = true
                 return
             } catch {
                 guard generation == self.generation else { return }

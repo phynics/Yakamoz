@@ -44,6 +44,26 @@ struct NetworkClientSessionTests {
         }
     }
 
+    @Test func restorationWaitsForTheLastList() async throws {
+        let transport = FakeGnosticTransport()
+        let session = makeSession(transport: transport)
+        let runtime = TestEntities.runtime(key: TestEntities.key(UUID()), name: "Agent")
+        let timeline = TestEntities.timeline(key: TestEntities.key(UUID()), title: "Older")
+        await transport.setList(.success([timeline]), for: runtime.key.providerID)
+        await transport.gateNextList()
+        await session.start()
+        await session.ingest(.discovered(.runtime(runtime)))
+        #expect(!session.hasCompletedDiscovery)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while await transport.listRequests.isEmpty, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        await transport.releaseList()
+        try await eventually("listed Timeline") { session.hasCompletedDiscovery && session.isLive(timeline.key) }
+        await session.stop()
+        #expect(!session.hasCompletedDiscovery)
+    }
+
     @Test("Start connects once and discovers on start")
     func connectAndDiscoverOnStart() async {
         let transport = FakeGnosticTransport()

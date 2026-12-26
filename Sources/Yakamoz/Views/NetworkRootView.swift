@@ -14,6 +14,9 @@ struct NetworkRootView: View {
     @Environment(\.networkInspection) private var inspection
     @SceneStorage("networkInspector.isOpen") private var inspectorOpen = false
     @SceneStorage("networkInspector.tab") private var inspectorTab: InspectorTab = .status
+    @SceneStorage("window.destination") private var savedDestination: Data?
+    @State private var restoration = NetworkRestoration()
+    @State private var initialized = false
     @State private var quickOpen = false
     @State private var recent: [UUID] = []
     @State private var log = NetworkWireLog()
@@ -37,12 +40,22 @@ struct NetworkRootView: View {
     }
 
     private func select(_ value: NetworkSidebarSelection?) {
+        if value != nil { restoration.cancel() }
         panes.select(value)
     }
 
     private func openBeside(_ key: NetworkObjectKey) {
+        restoration.cancel()
         panes.openBeside(session.currentKey(for: key))
         if panes.active == .second { secondFocus = UUID() }
+    }
+
+    private func restoreIfReady() {
+        guard restoration.isWaiting,
+              let restored = restoration.resolve(in: session.catalog, complete: session.hasCompletedDiscovery)
+        else { return }
+        panes = restored
+        savedDestination = try? JSONEncoder().encode(NetworkWindowState(restored))
     }
 
     private func notifySelection(_ value: NetworkSidebarSelection?) {
@@ -99,7 +112,9 @@ struct NetworkRootView: View {
     private var detail: some View {
         HStack(spacing: 0) {
             NetworkPane(isSplit: panes.second != nil, isActive: panes.active == .first, activate: { panes.activate(.first) }) {
-                if let first = panes.first {
+                if restoration.isWaiting && session.state.isActive {
+                    RestoringTimelinesView()
+                } else if let first = panes.first {
                     destination(first, pane: .first)
                 } else {
                     NetworkWelcomeView(session: session) { dialogs.create() }
@@ -198,7 +213,21 @@ struct NetworkRootView: View {
             }
         ))
         .onAppear {
-            if let initialTimeline, panes.first == nil { select(.timeline(initialTimeline)) }
+            guard !initialized else { return }
+            initialized = true
+            if let initialTimeline {
+                select(.timeline(initialTimeline))
+            } else if let savedDestination, let state = try? JSONDecoder().decode(NetworkWindowState.self, from: savedDestination) {
+                restoration = NetworkRestoration(state)
+                restoreIfReady()
+            }
+        }
+        .onChange(of: restoration.isWaiting ? session.catalog : nil) { restoreIfReady() }
+        .onChange(of: session.hasCompletedDiscovery) { restoreIfReady() }
+        .onChange(of: panes) {
+            if initialized && !restoration.isWaiting {
+                savedDestination = try? JSONEncoder().encode(NetworkWindowState(panes))
+            }
         }
         .onChange(of: panes.first) { old, new in
             if new == .attention, case let .timeline(key) = old { previous = key }
@@ -228,6 +257,13 @@ struct NetworkRootView: View {
             if let previous, NetworkSidebarSelection.timeline(previous).isClosed(by: new.dropFirst(old.count)) { self.previous = nil }
             panes.close(Array(new.dropFirst(old.count)))
         }
+    }
+}
+
+struct RestoringTimelinesView: View {
+    var body: some View {
+        ContentUnavailableView("Looking for Saved Timelines", systemImage: "network",
+                               description: Text("Waiting for the first discovery to finish."))
     }
 }
 
