@@ -60,10 +60,14 @@ struct SnapshotScene {
             )))
         },
         SnapshotScene(name: "window", size: CGSize(width: 960, height: 620)) {
-            AnyView(NetworkRootView(
-                session: await Self.session(running), timelines: NetworkTimelineStore(transport: running),
-                actions: running
-            ))
+            // cacheDisplay cannot composite the sidebar material of a hidden
+            // NavigationSplitView. Draw the actual panes without that material.
+            let session = await Self.session(running)
+            return AnyView(HStack(spacing: 0) {
+                sidebar(session, transport: running).frame(width: 280)
+                Divider()
+                NetworkWelcomeView(session: session).frame(maxWidth: .infinity, maxHeight: .infinity)
+            })
         },
         SnapshotScene(name: "workspace-unavailable", size: CGSize(width: 320, height: 120)) {
             let timeline = NetworkTimelineRef(
