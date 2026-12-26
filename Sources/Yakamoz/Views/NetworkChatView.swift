@@ -14,7 +14,7 @@ struct NetworkChatView: View {
     @Environment(\.networkInspection) private var inspection
     @Environment(\.uiCoordinator) private var coordinator
     @SceneStorage("networkInspector.isOpen") private var isInspectorOpen = false
-    @State private var composerFocusToken = 0
+    @State private var sendFocusToken = 0
 
     private var timeline: NetworkTimelineRef? {
         guard case let .timeline(timeline)? = session.object(for: key) else { return nil }
@@ -45,18 +45,27 @@ struct NetworkChatView: View {
         model.turns.last { $0.phase == .running }
     }
 
+    private var isComposerDisabled: Bool { availability != .ready || model.history.isQuarantined }
+
+    private func stop() {
+        if let runningTurn, !runningTurn.isStopping { Task { await model.cancel(runningTurn.id) } }
+    }
+
     var body: some View {
         @Bindable var model = model
+        let notice = NetworkChatNotice(blocked: availability.reason, quarantined: model.history.isQuarantined, error: model.errorMessage)
         VStack(spacing: 0) {
-            if let reason = availability.reason {
-                NetworkNoticeBanner(text: reason)
-                Divider()
-            } else if model.history.isQuarantined {
-                NetworkNoticeBanner(text: "The Node found a damaged journal for this Timeline. It is read-only.")
-                Divider()
-            }
-            if let message = model.errorMessage {
-                NetworkNoticeBanner(text: message)
+            if let notice {
+                switch notice {
+                case let .locked(reason):
+                    NetworkNoticeBanner(text: reason)
+                case let .action(message):
+                    HStack {
+                        NetworkNoticeBanner(text: message)
+                        Button("Dismiss", systemImage: "xmark", action: model.dismissError)
+                            .labelStyle(.iconOnly).buttonStyle(.borderless).padding(.trailing)
+                    }
+                }
                 Divider()
             }
             content
@@ -66,10 +75,11 @@ struct NetworkChatView: View {
                 isSending: runningTurn != nil,
                 isStopping: runningTurn?.isStopping == true,
                 onSend: send,
-                onCancel: { if let runningTurn { Task { await model.cancel(runningTurn.id) } } },
-                focusToken: composerFocusToken,
-                isDisabled: availability != .ready || model.history.isQuarantined,
-                disabledReason: availability.reason
+                onCancel: stop,
+                focusToken: sendFocusToken,
+                isDisabled: isComposerDisabled,
+                disabledReason: notice?.reason,
+                maximumPromptBytes: model.maximumPromptBytes
             )
         }
         .navigationTitle(timeline?.title ?? "Timeline")
@@ -126,6 +136,6 @@ struct NetworkChatView: View {
 
     private func send() {
         guard availability == .ready, model.sendDraft() else { return }
-        composerFocusToken += 1
+        sendFocusToken += 1
     }
 }

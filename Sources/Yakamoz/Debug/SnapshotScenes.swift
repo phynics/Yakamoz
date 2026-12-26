@@ -26,6 +26,12 @@ struct SnapshotScene {
             for _ in 0..<100 where !session.hasIncompleteTimelineList { try? await Task.sleep(for: .milliseconds(10)) }
             return sidebar(session, transport: transport)
         },
+        SnapshotScene(name: "composer-locked", size: CGSize(width: 560, height: 100)) {
+            composer("", reason: "This Timeline is archived.")
+        },
+        SnapshotScene(name: "composer-near-limit", size: CGSize(width: 560, height: 140)) {
+            composer(String(repeating: "Check the build. ", count: 5), reason: nil)
+        },
         SnapshotScene(name: "chat-permissions-decided") {
             let statuses: [NetworkTurnPermission.Status] = [.selected, .denied, .unavailable, .connectionLost]
             let updates = statuses.enumerated().map { i, status in
@@ -137,6 +143,13 @@ struct SnapshotScene {
         let session = NetworkClientSession(configuration: settings.configuration(secrets: secrets), transport: running)
         await session.start()
         return AnyView(NetworkSettingsView(settings: settings, session: session, secrets: secrets))
+    }
+
+    private static func composer(_ text: String, reason: String?) -> AnyView {
+        AnyView(ComposerView(
+            text: .constant(text), isSending: false, onSend: {}, onCancel: {},
+            isDisabled: reason != nil, disabledReason: reason, maximumPromptBytes: 100
+        ))
     }
 
     private static func sidebar(_ session: NetworkClientSession, transport: FixtureNetworkTransport) -> AnyView {

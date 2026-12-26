@@ -69,6 +69,11 @@ public final class NetworkTimelineModel {
     /// Grows each time the user sends a message, so that the transcript can show it.
     public private(set) var sendCount = 0
     public var errorMessage: String? { actionError ?? historyError }
+    public var maximumPromptBytes: Int { transport.maximumPromptBytes }
+    public func dismissError() {
+        if actionError != nil { actionError = nil } else { historyError = nil }
+    }
+
     private var actionError: String?
     private var historyError: String?
     /// Followed Turns by client Turn ID. A Turn stays here after it ends, because history
