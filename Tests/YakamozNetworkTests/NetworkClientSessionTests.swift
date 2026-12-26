@@ -227,6 +227,43 @@ struct NetworkClientSessionTests {
         #expect(store.model(for: id).draft.isEmpty)
     }
 
+    @Test(arguments: [false, true])
+    func providerReplacementChecksStableOwner(sameNode: Bool) async throws {
+        let transport = FakeGnosticTransport()
+        let store = NetworkTimelineStore(transport: ScriptedTurnTransport())
+        let session = NetworkClientSession(
+            configuration: makeConfiguration(), transport: transport, onTimelineConflict: store.close
+        )
+        let id = UUID(), owner = UUID()
+        let first = TestEntities.runtime(key: TestEntities.key(UUID(), provider: "first"), name: "A", nodeID: owner)
+        let next = TestEntities.runtime(
+            key: TestEntities.key(UUID(), provider: "next"), name: "B", nodeID: sameNode ? owner : UUID()
+        )
+        let a = TestEntities.timeline(key: TestEntities.key(id, provider: "first"), title: "A", runtimeInstanceID: first.key.objectID)
+        let b = TestEntities.timeline(key: TestEntities.key(id, provider: "next"), title: "B", runtimeInstanceID: next.key.objectID)
+        await transport.setList(.success([b]), for: "next")
+        await session.start()
+        await session.ingest(.discovered(.runtime(first)))
+        await session.ingest(.discovered(.timeline(a)))
+        session.openSession(a.key)
+        let original = store.model(for: id)
+        original.draft = "Private to A"
+        await session.ingest(.providerEvicted(providerID: "first"))
+        await session.ingest(.discovered(.runtime(next)))
+        try await eventually("replacement list") { session.isLive(b.key) }
+        if sameNode {
+            #expect(store.model(for: id) === original)
+            #expect(session.currentKey(for: a.key) == b.key)
+        } else {
+            #expect(store.model(for: id) !== original)
+            #expect(store.model(for: id).draft.isEmpty)
+            #expect(session.openSessions.isEmpty)
+            #expect(session.closedKeys == [a.key])
+            #expect(!original.sendDraft())
+        }
+        await session.stop()
+    }
+
     @Test func `a restarting Node with a new provider ID still owns its Timeline`() {
         var catalog = NetworkCatalogState()
         let nodeID = UUID(), id = UUID()

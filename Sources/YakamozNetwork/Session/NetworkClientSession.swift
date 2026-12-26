@@ -44,6 +44,9 @@ public final class NetworkClientSession {
     private let onNetworkChange: @MainActor () -> Void
     private let onTimelineConflict: @MainActor (UUID) -> Void
     public private(set) var ambiguousTimelineIDs: Set<UUID> = []
+    // The open snapshot can outlive its Runtime. Keep its stable owner across
+    // provider eviction and connection resets, including for listed Timelines.
+    @ObservationIgnored private var timelineOwners: [UUID: UUID] = [:]
     private let backoff: BackoffSchedule
     private let retryLimit: Int
     private let sleep: @Sendable (Duration) async throws -> Void
@@ -290,15 +293,26 @@ public final class NetworkClientSession {
     /// shared by unrelated Nodes, detach it before any Turn can retry.
     private func updateTimelineOwners() {
         let conflicts = catalog.ambiguousTimelineIDs
-        guard conflicts != ambiguousTimelineIDs else { return }
-        transport.setAmbiguousTimelineIDs(conflicts)
-        for id in conflicts.subtracting(ambiguousTimelineIDs) {
+        var invalid = conflicts.subtracting(ambiguousTimelineIDs)
+        for timeline in catalog.timelines.values {
+            let id = timeline.key.objectID
+            guard !conflicts.contains(id),
+                  let node = timeline.provenance.nodeID ?? catalog.runtime(for: timeline)?.provenance.nodeID
+            else { continue }
+            if let previous = timelineOwners.updateValue(node, forKey: id), previous != node {
+                invalid.insert(id)
+            }
+        }
+        if conflicts != ambiguousTimelineIDs {
+            transport.setAmbiguousTimelineIDs(conflicts)
+            ambiguousTimelineIDs = conflicts
+        }
+        for id in invalid {
             onTimelineConflict(id)
             for key in Array(openSessions.keys) where key.objectID == id {
                 closeSession(key)
             }
         }
-        ambiguousTimelineIDs = conflicts
     }
 
     private func resetCatalog() {
@@ -349,6 +363,7 @@ public final class NetworkClientSession {
             // open an object again before the reset of the transport arrives.
             closedKeys.append(contentsOf: openSessions.keys)
             openSessions.removeAll()
+            timelineOwners.removeAll()
             resetCatalog()
             // A Turn may retry after disconnect. Detach it before the next
             // connection can accept calls for a UUID reused by another Node.
