@@ -3,6 +3,7 @@ import YakamozNetwork
 
 struct NetworkAttentionView: View {
     let page: NetworkAttention
+    var coverage: NetworkAttentionCoverage = .complete
     var back: (() -> Void)?
     let open: (NetworkObjectKey) -> Void
 
@@ -18,10 +19,12 @@ struct NetworkAttentionView: View {
                     Button("Back to Timeline", systemImage: "chevron.backward", action: back)
                         .buttonStyle(.link)
                 }
-                if page.approvals.isEmpty && page.issues.isEmpty && page.running.isEmpty {
+                if coverage != .complete {
+                    coverageNotice
+                } else if page.approvals.isEmpty && page.issues.isEmpty && page.running.isEmpty {
                     ContentUnavailableView(
                         "Nothing Waiting", systemImage: "checkmark.circle",
-                        description: Text("Yakamoz knows only the Timelines that you opened since it started.")
+                        description: Text("No active Turns or pending requests on the connected Nodes.")
                     )
                     .frame(maxWidth: .infinity, minHeight: 220)
                 }
@@ -42,6 +45,21 @@ struct NetworkAttentionView: View {
             } else {
                 slots.append(contentsOf: ids.filter { !slots.contains($0) })
             }
+        }
+    }
+
+    @ViewBuilder
+    private var coverageNotice: some View {
+        switch coverage {
+        case .unavailable:
+            Label("Waiting for a connected Node.", systemImage: "network.slash")
+        case .checking:
+            Label("Checking Nodes for running Turns…", systemImage: "magnifyingglass")
+        case .incomplete:
+            Label("Some Timelines could not be checked. Yakamoz will try again.", systemImage: "exclamationmark.triangle")
+                .fixedSize(horizontal: false, vertical: true)
+        case .complete:
+            EmptyView()
         }
     }
 

@@ -19,6 +19,7 @@ public final class NetworkClientSession {
     public private(set) var catalog: NetworkCatalogState
     /// One request per provider until it leaves or the user asks for a refresh.
     @ObservationIgnored private var listRequests: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var loadingLists: Set<String> = []
     private var incompleteLists: Set<String> = []
     public var hasIncompleteTimelineList: Bool { !incompleteLists.isEmpty }
 
@@ -41,6 +42,7 @@ public final class NetworkClientSession {
     private var attempted: NetworkBrokerConfiguration?
 
     private let transport: any GnosticClientTransport
+    public let turnDiscovery: NetworkTurnDiscovery?
     private let onNetworkChange: @MainActor () -> Void
     private let onTimelineConflict: @MainActor (UUID) -> Void
     public private(set) var ambiguousTimelineIDs: Set<UUID> = []
@@ -64,6 +66,7 @@ public final class NetworkClientSession {
         retryLimit: Int = 5,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         now: @escaping @Sendable () -> Date = { Date() },
+        turnDiscovery: NetworkTurnDiscovery? = nil,
         onNetworkChange: @escaping @MainActor () -> Void = {},
         onTimelineConflict: @escaping @MainActor (UUID) -> Void = { _ in }
     ) {
@@ -74,11 +77,18 @@ public final class NetworkClientSession {
         self.retryLimit = max(0, retryLimit)
         self.sleep = sleep
         self.now = now
+        self.turnDiscovery = turnDiscovery
         self.onNetworkChange = onNetworkChange
         self.onTimelineConflict = onTimelineConflict
         state = .disabled
         catalog = NetworkCatalogState()
         openSessions = [:]
+        turnDiscovery?.onRecheck = { [weak self] id, missing in
+            guard let self, !self.loadingLists.contains(id),
+                  missing || self.incompleteLists.contains(id),
+                  let runtime = self.usableRuntimes.first(where: { $0.key.providerID == id }) else { return }
+            self.listTimelines(on: runtime.provenance)
+        }
     }
 
     // MARK: - Lifecycle
@@ -138,6 +148,7 @@ public final class NetworkClientSession {
             state = .disabled
             if wasEnabled {
                 generation += 1
+                turnDiscovery?.reset()
                 await transport.disconnect()
             }
             return
@@ -166,6 +177,7 @@ public final class NetworkClientSession {
         configuration = edited
         generation += 1
         let generation = generation
+        turnDiscovery?.reset()
         await transport.disconnect()
         await connectLoop(startAttempt: 0, generation: generation)
     }
@@ -240,6 +252,7 @@ public final class NetworkClientSession {
     /// network reports that the old one is gone.
     private func moveOpenSessions() {
         updateTimelineOwners()
+        turnDiscovery?.update(catalog)
         for old in Array(openSessions.keys) where !isLive(old) {
             let live = catalog.keys.filter { $0.objectID == old.objectID }
             guard live.count == 1, let object = catalog.object(for: live[0]) else { continue }
@@ -266,6 +279,7 @@ public final class NetworkClientSession {
         case let .providerEvicted(id):
             listRequests.removeValue(forKey: id)?.cancel()
             incompleteLists.remove(id)
+            loadingLists.remove(id)
             catalog.apply(event)
             moveOpenSessions()
         case .discovered, .deadvertised:
@@ -280,6 +294,7 @@ public final class NetworkClientSession {
             moveOpenSessions()
         case let .connectionLost(reason):
             guard configuration.isEnabled, hasStarted, state.isOnline else { return }
+            turnDiscovery?.reset()
             Log.network.error("network connection lost: \(reason)")
             generation += 1
             // A separate task, so that catalog events are still read while it retries.
@@ -316,9 +331,11 @@ public final class NetworkClientSession {
     }
 
     private func resetCatalog() {
+        turnDiscovery?.reset()
         for request in listRequests.values { request.cancel() }
         listRequests.removeAll()
         incompleteLists.removeAll()
+        loadingLists.removeAll()
         catalog.apply(.catalogReset)
         updateTimelineOwners()
     }
@@ -329,10 +346,12 @@ public final class NetworkClientSession {
         let id = node.providerID
         let previous = catalog.unadvertisedTimelines.filter { $0.providerID == id }
         listRequests[id]?.cancel()
+        loadingLists.insert(id)
         listRequests[id] = Task { [weak self, transport] in
             do {
                 let list = try await transport.listTimelines(on: node)
                 guard let self, !Task.isCancelled else { return }
+                self.loadingLists.remove(id)
                 self.catalog.mergeTimelines(list, replacing: previous)
                 self.incompleteLists.remove(id)
                 for key in self.openSessions.keys where key.providerID == id {
@@ -341,9 +360,12 @@ public final class NetworkClientSession {
                     }
                 }
                 self.moveOpenSessions()
+                self.turnDiscovery?.refresh(id)
             } catch {
                 guard let self, !Task.isCancelled else { return }
+                self.loadingLists.remove(id)
                 self.incompleteLists.insert(id)
+                self.turnDiscovery?.refresh(id)
                 Log.network.error("network Timeline list failed: \(error)")
             }
         }

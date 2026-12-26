@@ -243,13 +243,15 @@ struct NetworkClientSessionTests {
         let b = TestEntities.timeline(key: TestEntities.key(id, provider: "next"), title: "B", runtimeInstanceID: next.key.objectID)
         await transport.setList(.success([b]), for: "next")
         await session.start()
-        await session.ingest(.discovered(.runtime(first)))
-        await session.ingest(.discovered(.timeline(a)))
+        // Deliver advertisements on the same stream as the initial catalog reset.
+        await transport.emit(.discovered(.runtime(first)))
+        await transport.emit(.discovered(.timeline(a)))
+        try await eventually("initial owner") { session.isLive(a.key) }
         session.openSession(a.key)
         let original = store.model(for: id)
         original.draft = "Private to A"
-        await session.ingest(.providerEvicted(providerID: "first"))
-        await session.ingest(.discovered(.runtime(next)))
+        await transport.emit(.providerEvicted(providerID: "first"))
+        await transport.emit(.discovered(.runtime(next)))
         try await eventually("replacement list") { session.isLive(b.key) }
         if sameNode {
             #expect(store.model(for: id) === original)

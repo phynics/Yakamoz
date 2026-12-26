@@ -107,13 +107,19 @@ struct NetworkDetailView: View {
     let previous: NetworkObjectKey?
     let attention: NetworkAttention
 
+    private var coverage: NetworkAttentionCoverage {
+        guard session.state.isOnline else { return .unavailable }
+        if session.hasIncompleteTimelineList { return .incomplete }
+        return session.turnDiscovery?.coverage ?? .unavailable
+    }
+
     /// Timelines open the network chat; Runtimes and Workspaces open detail surfaces whose
     /// timeline links route back through the sidebar selection.
     var body: some View {
         let openTimeline: (NetworkObjectKey) -> Void = { selection = .timeline($0) }
         switch network {
         case .attention:
-            NetworkAttentionView(page: attention, back: previous.map { key in
+            NetworkAttentionView(page: attention, coverage: coverage, back: previous.map { key in
                 { openTimeline(session.currentKey(for: key)) }
             }, open: openTimeline)
         case let .timeline(key):

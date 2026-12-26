@@ -83,7 +83,9 @@ Existing MQTT profiles keep their settings. To use MQTT (port 1883), run
 `gnostic config broker set --transport mqtt` on the Node and select MQTT in Yakamoz.
 
 **Attention.** Press ⌘1 to review pending approvals, failed Turns and work in progress
-across Timelines opened since launch. The toolbar and Dock show the pending count.
+across connected Nodes, including Timelines you have never opened. Yakamoz checks for
+running Turns on connection and refresh, then checks periodically in case an event was
+lost. Attention warns when coverage is incomplete. The toolbar and Dock show the pending count.
 Enable notifications in Settings to hear about requests while another app is active.
 Notifications name the Timeline and Runtime. Open the Timeline to review the request.
 A Node can omit details of the action. A sent answer is provisional until the Node
