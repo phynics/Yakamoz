@@ -43,8 +43,6 @@ struct YakamozApp: App {
     private let timelines: NetworkTimelineStore
     private let workspaceController: NetworkWorkspaceController
 
-    @State private var coordinator = UICoordinator()
-
     init() {
         YakamozLogging.bootstrap()
 
@@ -76,14 +74,13 @@ struct YakamozApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
-            NetworkRootView(session: session, timelines: timelines, actions: transport)
+        WindowGroup(id: "main", for: TimelineWindow.self) { request in
+            NetworkRootView(session: session, timelines: timelines, actions: transport, initialTimeline: request.wrappedValue?.key)
                 .frame(minWidth: 900, minHeight: 620)
-                .environment(\.uiCoordinator, coordinator)
                 .environment(\.networkInspection, transport)
                 .environment(\.networkWorkspaceController, workspaceController)
         }
-        .commands { YakamozCommands(coordinator: coordinator, session: session) }
+        .commands { YakamozCommands(session: session, timelines: timelines) }
         .defaultSize(width: 1200, height: 820)
 
         Settings {

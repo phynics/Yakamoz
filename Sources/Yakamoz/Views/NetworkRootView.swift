@@ -7,6 +7,7 @@ struct NetworkRootView: View {
     let timelines: NetworkTimelineStore
     let actions: any NetworkTimelineActions
 
+    var initialTimeline: NetworkObjectKey?
     @State private var focusRequest: UUID?
 
     private var selectedTimeline: NetworkObjectKey? {
@@ -45,6 +46,12 @@ struct NetworkRootView: View {
                     NetworkWelcomeView(session: session) { dialogs.isCreating = true }
                 }
             }
+        }
+        .focusedSceneValue(\.windowCommands, WindowCommands(
+            dialogs: dialogs, selectedTimeline: selectedTimeline
+        ))
+        .onAppear {
+            if let initialTimeline, selection == nil { selection = .timeline(initialTimeline) }
         }
         // Close detaches the model that the windows share, so each of them must leave it.
         .onChange(of: session.closedKeys) { old, new in

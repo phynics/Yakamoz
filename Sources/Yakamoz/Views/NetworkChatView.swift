@@ -12,7 +12,7 @@ struct NetworkChatView: View {
 
     @Environment(\.networkWorkspaceController) private var workspaceController
     @Environment(\.networkInspection) private var inspection
-    @Environment(\.uiCoordinator) private var coordinator
+    @State private var pendingAttach: NetworkWorkspaceRef?
     @SceneStorage("networkInspector.isOpen") private var isInspectorOpen = false
     var focusRequest: Binding<UUID?> = .constant(nil)
     @State private var sendFocusToken = 0
@@ -46,10 +46,31 @@ struct NetworkChatView: View {
         model.turns.last { $0.phase == .running }
     }
 
+    private var workspaceMenu: NetworkWorkspaceMenu? {
+        guard let workspaceController, timeline != nil else { return nil }
+        return NetworkWorkspaceMenu(
+            timelineKey: key, session: session, controller: workspaceController, pendingAttach: $pendingAttach
+        )
+    }
+
     private var isComposerDisabled: Bool { availability != .ready || model.history.isQuarantined }
 
     private func stop() {
         if let runningTurn, !runningTurn.isStopping { Task { await model.cancel(runningTurn.id) } }
+    }
+
+    private var commands: TimelineCommands {
+        var focus: (@MainActor () -> Void)?
+        var cancel: (@MainActor () -> Void)?
+        if !isComposerDisabled { focus = { sendFocusToken += 1 } }
+        if runningTurn?.isStopping == false { cancel = { stop() } }
+        return TimelineCommands(
+            key: key,
+            toggleInspector: { isInspectorOpen.toggle() },
+            focusComposer: focus,
+            stop: cancel,
+            workspaceMenu: workspaceMenu
+        )
     }
 
     var body: some View {
@@ -97,10 +118,8 @@ struct NetworkChatView: View {
                 Button("Inspector", systemImage: "sidebar.trailing") { isInspectorOpen.toggle() }
                     .help(isInspectorOpen ? "Hide inspector (⌘I)" : "Show inspector (⌘I)")
             }
-            if let workspaceController, timeline != nil {
-                ToolbarItem(placement: .automatic) {
-                    NetworkWorkspaceMenu(timelineKey: key, session: session, controller: workspaceController)
-                }
+            if let workspaceMenu {
+                ToolbarItem(placement: .automatic) { workspaceMenu }
             }
         }
         .inspector(isPresented: $isInspectorOpen) {
@@ -109,7 +128,7 @@ struct NetworkChatView: View {
                     .inspectorColumnWidth(min: 280, ideal: 360, max: 640)
             }
         }
-        .onChange(of: coordinator.toggleInspectorToken) { isInspectorOpen.toggle() }
+        .focusedSceneValue(\.timelineCommands, commands)
         // Runs again when the Timeline or its Runtime comes back, which also finds a lost Turn.
         .task(id: HistorySource(key: key, availability: availability)) {
             session.openSession(key)

@@ -3,6 +3,7 @@ import YakamozNetwork
 
 /// Connection settings remain reachable even when discovery is empty.
 struct NetworkSidebarSection: View {
+    @Environment(\.openWindow) private var openWindow
     let session: NetworkClientSession
     let timelines: NetworkTimelineStore
     /// The list that contains this section shows them with ``NetworkTimelineDialogsView``.
@@ -51,6 +52,7 @@ struct NetworkSidebarSection: View {
                 ForEach(content.timelines) { item in
                     NetworkTimelineRow(item: item)
                         .contextMenu {
+                            Button("Open in New Window") { openWindow(value: TimelineWindow(key: item.id)) }
                             Button("Rename…") {
                                 dialogs.rename(item.timeline)
                             }

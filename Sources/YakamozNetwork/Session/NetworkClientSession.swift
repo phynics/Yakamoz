@@ -208,6 +208,10 @@ public final class NetworkClientSession {
 
     public var canCreateTimeline: Bool { state.isOnline && !usableRuntimes.isEmpty }
 
+    public var canReconnect: Bool {
+        configuration.isEnabled && (state.failureMessage != nil || needsReconnect)
+    }
+
     /// Rename requires a live operating Runtime. Workspace changes only need the Timeline.
     public func canEditTimeline(_ key: NetworkObjectKey) -> Bool {
         guard state.isOnline, !ambiguousTimelineIDs.contains(key.objectID),

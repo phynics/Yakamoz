@@ -83,7 +83,7 @@ Existing MQTT profiles keep their settings. To use MQTT (port 1883), run
 `gnostic config broker set --transport mqtt` on the Node and select MQTT in Yakamoz.
 
 **Sidebar.** Yakamoz combines Node lists with live advertisements to show older Timelines too.
-If a list fails, refresh the network. Each row shows the Runtime. The plus button creates a Timeline on a Runtime
+If a list fails, refresh with ⌘R. Each row shows the Runtime. The plus button creates a Timeline on a Runtime
 that you choose, in a scratch folder or in a project folder that the Node's operator allows. When
 the Node's answer is lost, the Timeline may exist all the same, and the sheet says so. The context
 menu of a Timeline renames it, or closes it in this app.
@@ -109,11 +109,24 @@ The network can drop events, so the list can have gaps.
 holds messages and outcomes, but no tools, plans, or thoughts. No operation deletes a remote
 Timeline.
 
-| Shortcut | Action                      |
-| -------- | --------------------------- |
-| ⌘N       | New Timeline                |
-| ⌘I       | Toggle the inspector        |
-| ↩        | Send (⇧↩ inserts a newline) |
+Use **Open in New Window** on a Timeline to keep it visible while you work on another.
+**Window → Merge All Windows** combines them into macOS tabs. Timeline commands act on the
+front window. Closing a Timeline removes it from every window that shares it.
+
+| Shortcut | Action |
+| --- | --- |
+| ⌘N | New Timeline |
+| ⇧⌘N | New Window |
+| ⌘I | Toggle the inspector |
+| ⌘L | Focus the composer |
+| ⌘. | Stop the running Turn |
+| ⇧⌘R | Rename the Timeline |
+| ⌘R | Refresh discovery and Timeline lists |
+| ⌥⌘R | Reconnect to apply settings or retry a failed connection |
+| ⌘, | Settings |
+| ↑ / ↓ | Move through the sidebar |
+| ↩ | In the sidebar, focus the composer. In the composer, send. |
+| ⇧↩ | Insert a newline |
 
 ## Where data is stored
 

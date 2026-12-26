@@ -579,6 +579,28 @@ struct NetworkClientSessionTests {
         #expect(connects == 1)
     }
 
+    @Test func `commands follow the connection and the Timeline's own Runtime`() async throws {
+        let transport = FakeGnosticTransport()
+        let session = makeSession(transport: transport)
+        let runtime = TestEntities.runtime(key: TestEntities.key(UUID()), name: "Agent")
+        let timeline = TestEntities.timeline(key: TestEntities.key(UUID()), title: "A", runtimeInstanceID: runtime.id.objectID)
+        #expect(!session.canCreateTimeline)
+        #expect(!session.canReconnect)
+        await session.start()
+        await transport.emit(.discovered(.timeline(timeline)))
+        try await eventually("the Timeline") { session.isLive(timeline.key) }
+        #expect(!session.canCreateTimeline)
+        #expect(!session.canEditTimeline(timeline.key))
+        await transport.emit(.discovered(.runtime(runtime)))
+        try await eventually("the Runtime") { session.canCreateTimeline }
+        #expect(session.canEditTimeline(timeline.key))
+        await session.update(configuration: makeConfiguration(host: "other"))
+        #expect(session.canReconnect)
+        await session.ingest(.providerEvicted(providerID: runtime.key.providerID))
+        #expect(!session.canCreateTimeline)
+        #expect(!session.canEditTimeline(timeline.key))
+    }
+
     @Test("Only a live, compatible Runtime can get a new Timeline")
     func usableRuntimes() async {
         let transport = FakeGnosticTransport()
