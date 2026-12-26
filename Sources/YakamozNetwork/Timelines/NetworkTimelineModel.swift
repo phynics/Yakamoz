@@ -33,7 +33,7 @@ public struct NetworkTranscriptTurn: Sendable, Equatable, Identifiable {
     public var isStopPending = false
 }
 
-/// The transcript and the actions of one open Timeline.
+/// The transcript and the actions of one open or observed Timeline.
 ///
 /// The model outlives its view: closing or switching the view never stops a Turn.
 @MainActor
@@ -54,6 +54,8 @@ public final class NetworkTimelineModel {
         var state = NetworkTurnState()
         /// An old request cannot be answered while checking a lost Turn again.
         var waitingForReplay = false
+        var needsRunningCheck = false
+        var providerID: String?
         var end: NetworkTurnRunEnd?
 
         var stop: NetworkTurnStop { isStopPending ? .pending : isStopping ? .accepted : .notRequested }
@@ -96,6 +98,8 @@ public final class NetworkTimelineModel {
     private let lateStopLimit: Duration
     private var lastRead: Task<Void, Never>?
     private var isDetached = false
+    private var observationGeneration = 0
+    private var recheck: (() -> Void)?
     /// The transport may still be finding the owner of this Timeline when a replay arrives.
     private enum Answer {
         case sending
@@ -191,7 +195,7 @@ public final class NetworkTimelineModel {
             }
         }
         let running = phase == .running
-        let canAsk = running && !turn.waitingForReplay && !isDetached
+        let canAsk = running && !turn.needsRunningCheck && !turn.waitingForReplay && !isDetached
         return NetworkTranscriptTurn(
             id: id, prompt: prompt, segments: segments, tools: state.tools,
             plans: state.plans, permissions: state.permissions.filter { canAsk || $0.status != .pending },
@@ -200,6 +204,39 @@ public final class NetworkTimelineModel {
             startedAt: turn.sentPrompt == nil ? past?.timestamp ?? turn.startedAt : turn.startedAt,
             isStopping: turn.isStopping && running, isStopPending: turn.isStopPending && running
         )
+    }
+
+    /// The Node can restart while its old advertisement remains in the catalog.
+    /// Keep drafts and decisions. A previous pending request needs new evidence.
+    func suspendPermissions(recheck: @escaping () -> Void) {
+        self.recheck = recheck
+        observationGeneration += 1
+        for id in followedOrder {
+            guard let turn = followed[id], !turn.state.isFinished else { continue }
+            guard turn.sentPrompt == nil || turn.state.cursor > 0 else { continue }
+            guard tasks[id] != nil || !turn.state.pendingPermissions.isEmpty else { continue }
+            followed[id]?.needsRunningCheck = true
+            followed[id]?.waitingForReplay = true
+            tasks.removeValue(forKey: id)?.cancel()
+            followed[id]?.end = .observationLost(NetworkCallError(reasonCode: "providerOffline", isRetryable: true))
+        }
+    }
+
+    /// The one-entry read is enough to subscribe and replay. Opening the chat
+    /// later loads normal history without replacing this model or its draft.
+    func observeRunning(_ entry: NetworkHistoryEntry, providerID: String) {
+        let id = entry.clientTurnID
+        guard !isDetached, entry.turnIsRunning, case let .prompt(prompt) = entry.content,
+              tasks[id] == nil, followed[id]?.state.isFinished != true,
+              !history.turns.contains(where: { $0.id == id && $0.outcome != nil }) else { return }
+        if followed[id]?.needsRunningCheck == true {
+            // The replacement may reuse the Turn ID with an empty replay or
+            // lower sequence numbers. No cached permission counts as evidence.
+            followed[id]?.state = NetworkTurnState()
+            followed[id]?.needsRunningCheck = false
+        }
+        start(id, prompt: nil, shownPrompt: prompt, startedAt: entry.timestamp, providerID: providerID)
+        followed[id]?.waitingForReplay = true
     }
 
     // MARK: - History
@@ -281,8 +318,9 @@ public final class NetworkTimelineModel {
     ) async -> Bool {
         do {
             guard !isDetached else { return false }
+            let generation = observationGeneration
             let page = try await transport.history(timelineID: timelineID, from: anchor)
-            guard !isDetached else { return false }
+            guard !isDetached, generation == observationGeneration else { return false }
             update(&history, page)
             recorded.formUnion(page.entries.map(\.clientTurnID))
             hasLoadedHistory = true
@@ -300,7 +338,7 @@ public final class NetworkTimelineModel {
 
     private func follow(_ turn: NetworkHistoryTurn) {
         // A history read can end after `detach()`.
-        guard tasks[turn.id] == nil, !isDetached else { return }
+        guard tasks[turn.id] == nil, !isDetached, followed[turn.id]?.needsRunningCheck != true else { return }
         start(turn.id, prompt: followed[turn.id]?.sentPrompt, shownPrompt: turn.prompt, startedAt: turn.timestamp)
     }
 
@@ -336,6 +374,11 @@ public final class NetworkTimelineModel {
     /// the Node never runs the work twice.
     public func retry(_ turnID: String) {
         guard !isDetached, tasks[turnID] == nil, let turn = followed[turnID] else { return }
+        if turn.needsRunningCheck {
+            recheck?()
+            if hasLoadedHistory { Task { await self.loadNewest() } }
+            return
+        }
         switch turn.end {
         case .refused:
             // The Node knows nothing of it, so it starts as a new Turn at the end.
@@ -460,6 +503,7 @@ public final class NetworkTimelineModel {
     /// in a replay from after the answer can be answered again: the Node ignores a second
     /// answer to a request that is no longer pending.
     private func offerPermissionsAgain(in turnID: String, answeredBefore replayStart: ContinuousClock.Instant) {
+        guard !Task.isCancelled else { return }
         followed[turnID]?.waitingForReplay = false
         guard let sent = answered[turnID] else { return }
         answered[turnID] = sent.filter { _, answer in
@@ -479,16 +523,19 @@ public final class NetworkTimelineModel {
     }
 
     private func address(_ turnID: String) -> NetworkTurnAddress {
-        NetworkTurnAddress(timelineID: timelineID, clientTurnID: turnID)
+        NetworkTurnAddress(timelineID: timelineID, clientTurnID: turnID, providerID: followed[turnID]?.providerID)
     }
 
-    private func start(_ turnID: String, prompt: String?, shownPrompt: String, startedAt: Date = .now) {
+    private func start(
+        _ turnID: String, prompt: String?, shownPrompt: String, startedAt: Date = .now, providerID: String? = nil
+    ) {
         if followed[turnID] == nil {
             followed[turnID] = FollowedTurn(
                 prompt: shownPrompt, sentPrompt: prompt, startedAt: startedAt, previousID: turns.last?.id
             )
             followedOrder.append(turnID)
         }
+        if let providerID { followed[turnID]?.providerID = providerID }
         let mayHaveStarted = if case .observationLost = followed[turnID]?.end { true } else { recorded.contains(turnID) }
         if case .observationLost = followed[turnID]?.end { followed[turnID]?.waitingForReplay = true }
         followed[turnID]?.end = nil
@@ -508,6 +555,8 @@ public final class NetworkTimelineModel {
             }
             guard !Task.isCancelled else { return }
             self?.finish(turnID, end)
+            // Discovery never loads a full transcript for an unopened Timeline.
+            guard address.providerID == nil || self?.hasLoadedHistory == true else { return }
             switch end {
             case .finished, .observationLost: await self?.loadLater()
             case .refused, .detached: break
@@ -517,12 +566,13 @@ public final class NetworkTimelineModel {
     }
 
     private func update(_ turnID: String, _ state: NetworkTurnState) async {
+        guard !Task.isCancelled else { return }
         let isQuiet = followed[turnID]?.state == state && !state.isFinished
         followed[turnID]?.state = state
         if let sent = answered[turnID] {
             answered[turnID] = sent.filter { id, _ in state.pendingPermissions.contains { $0.id == id } }
         }
-        guard isQuiet else { return }
+        guard isQuiet, followed[turnID]?.providerID == nil || hasLoadedHistory else { return }
         // Replay had nothing new. After a restart, the Node has no terminal update for the
         // Turn, and only history knows that it ended.
         await loadLater()

@@ -22,6 +22,12 @@ struct SnapshotScene {
         },
         SnapshotScene(name: "attention") { await attention() },
         SnapshotScene(name: "attention-narrow", size: CGSize(width: 400, height: 680)) { await attention(narrow: true) },
+        SnapshotScene(name: "attention-incomplete") {
+            AnyView(NetworkAttentionView(page: .init(), coverage: .incomplete) { _ in })
+        },
+        SnapshotScene(name: "attention-checking") {
+            AnyView(NetworkAttentionView(page: .init(), coverage: .checking) { _ in })
+        },
         SnapshotScene(name: "attention-empty") { AnyView(NetworkAttentionView(page: .init()) { _ in }) },
         SnapshotScene(name: "sidebar-activity", size: CGSize(width: 220, height: 550)) {
             let activities: [NetworkTimelineActivity] = [

@@ -19,6 +19,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
     private var continuation: AsyncStream<GnosticTransportEvent>.Continuation?
     private var session: GnosticConsumerSession?
     private var turnClient: GnosticTurnClient?
+    private let discoveryReads = NetworkDiscoveryReads()
     private var workspaceClient: GnosticWorkspaceClient?
     private var observers: [UUID: AsyncThrowingStream<NetworkTurnUpdate, any Error>.Continuation] = [:]
     private var forwardTask: Task<Void, Never>?
@@ -381,7 +382,9 @@ extension LiveGnosticClientTransport: NetworkTurnTransport, NetworkHistoryTransp
         try requireUniqueTimeline(address.timelineID)
         let client = try requireTurnClient()
         let updates = try await Self.mappingErrors {
-            try await client.updates(for: address.clientTurnID, timelineID: address.timelineID)
+            try await client.updates(
+                for: address.clientTurnID, timelineID: address.timelineID, providerID: address.providerID
+            )
         }
         guard client === turnClient else { throw NetworkCallError(reasonCode: "notConnected") }
         let (stream, continuation) = AsyncThrowingStream<NetworkTurnUpdate, any Error>.makeStream()
@@ -402,20 +405,66 @@ extension LiveGnosticClientTransport: NetworkTurnTransport, NetworkHistoryTransp
         return stream
     }
 
+    // The pinned Gnostic resolver rejects two advertisements even when callers
+    // specify the provider. Only the same stable Node may be checked this way.
+    private static func isRestart(_ address: NetworkTurnAddress, in entries: [NetworkCatalogEntry]) -> Bool {
+        guard let expected = address.providerID else { return false }
+        let owners = entries.filter { $0.timeline?.id == address.timelineID }
+        let providers = Set(owners.map(\.providerID))
+        guard providers.count > 1, providers.contains(expected),
+              let node = owners.first?.timeline?.nodeID else { return false }
+        return owners.allSatisfy { $0.timeline?.nodeID == node }
+    }
+
+    /// An isolated catalog sees only providers that still answer discovery.
+    /// Keep the main session subscribed throughout, including during replay.
+    private func withTurnClient<Value>(
+        _ address: NetworkTurnAddress, perform: (GnosticTurnClient) async throws -> Value
+    ) async throws -> Value {
+        let client = try requireTurnClient()
+        guard let session, address.providerID != nil,
+              Self.isRestart(address, in: await session.networkObjects()) else {
+            return try await perform(client)
+        }
+        let fresh = try GnosticConsumerSession(broker: session.broker, identityName: session.identityName)
+        do {
+            try await fresh.start()
+            try await fresh.discover(timeout: .milliseconds(500))
+            try Task.checkCancellation()
+            guard session === self.session else { throw Self.replacedError }
+            try requireUniqueTimeline(address.timelineID)
+            let result = try await perform(fresh.turnClient(timeout: .seconds(5)))
+            await fresh.stop()
+            return result
+        } catch {
+            await fresh.stop()
+            throw error
+        }
+    }
+
     public func replayTurn(_ address: NetworkTurnAddress, after cursor: Int) async throws -> NetworkTurnReplayPage {
         try requireUniqueTimeline(address.timelineID)
-        let client = try requireTurnClient()
-        let page = try await Self.mappingErrors {
-            try await client.replay(timelineID: address.timelineID, clientTurnID: address.clientTurnID, afterSequence: cursor)
+        let page = try await discoveryReads.read(on: address.providerID) {
+            try await withTurnClient(address) { client in
+                try await Self.mappingErrors {
+                    try await client.replay(
+                        timelineID: address.timelineID, clientTurnID: address.clientTurnID,
+                        afterSequence: cursor, providerID: address.providerID
+                    )
+                }
+            }
         }
         return NetworkTurnReplayPage(updates: page.updates.map(Self.turnUpdate), nextCursor: page.nextSequence)
     }
 
     public func cancelTurn(_ address: NetworkTurnAddress) async throws -> Bool {
         try requireUniqueTimeline(address.timelineID)
-        let client = try requireTurnClient()
-        return try await Self.mappingErrors {
-            try await client.cancel(timelineID: address.timelineID, clientTurnID: address.clientTurnID)
+        return try await withTurnClient(address) { client in
+            try await Self.mappingErrors {
+                try await client.cancel(
+                    timelineID: address.timelineID, clientTurnID: address.clientTurnID, providerID: address.providerID
+                )
+            }
         }
     }
 
@@ -423,13 +472,20 @@ extension LiveGnosticClientTransport: NetworkTurnTransport, NetworkHistoryTransp
         try requireUniqueTimeline(address.timelineID)
         let client = try requireTurnClient()
         guard let session else { throw NetworkCallError(reasonCode: "notConnected") }
-        let owner = try await Self.permissionProvider(for: address.timelineID, in: session.networkObjects()) { provider in
+        var entries = await session.networkObjects()
+        if Self.isRestart(address, in: entries) {
+            entries = entries.filter { $0.providerID == address.providerID }
+        }
+        let owner = try await Self.permissionProvider(for: address.timelineID, in: entries) { provider in
             let status = try? await session.timelineClient(timeout: .seconds(3))
                 .status(timelineID: address.timelineID, providerID: provider)
             return status?.timelineID == address.timelineID
         }
         try requireUniqueTimeline(address.timelineID)
         guard client === turnClient else { throw NetworkCallError(reasonCode: "notConnected") }
+        if let expected = address.providerID, expected != owner {
+            throw NetworkCallError(reasonCode: "timelineUnavailable")
+        }
         try await Self.mappingErrors {
             try client.respond(
                 to: TurnPermissionResponse(
@@ -664,5 +720,47 @@ extension LiveGnosticClientTransport: NetworkInspectionTransport {
             objectType: event.objectType, objectID: event.targetObjectId, channelID: event.channelId,
             payload: event.payload
         )
+    }
+}
+
+// MARK: - Background Turn discovery
+
+extension LiveGnosticClientTransport: NetworkTurnDiscoveryTransport {
+    public func runningTurnCount(providerID: String) async throws -> Int {
+        guard let session else { throw GnosticTransportError.notConnected }
+        let count = try await discoveryReads.read(on: providerID) {
+            try await session.diagnosticsClient(timeout: .seconds(5)).node(providerID: providerID).turns.inFlight
+        }
+        guard session === self.session else { throw Self.replacedError }
+        return count
+    }
+
+    public func runningTurn(on key: NetworkObjectKey) async throws -> NetworkHistoryEntry? {
+        try requireUniqueTimeline(key.objectID)
+        guard let session else { throw GnosticTransportError.notConnected }
+        let page = try await discoveryReads.read(on: key.providerID) {
+            try await session.timelineClient(timeout: .seconds(5)).history(
+                timelineID: key.objectID, from: .newest, limit: 1, providerID: key.providerID
+            )
+        }
+        guard session === self.session else { throw Self.replacedError }
+        try requireUniqueTimeline(key.objectID)
+        guard let entry = page.entries.last, entry.turnIsRunning else { return nil }
+        return Self.historyEntry(entry)
+    }
+
+    public func turnHints() async throws -> AsyncStream<NetworkTurnHint> {
+        guard let session else { throw GnosticTransportError.notConnected }
+        let events = await session.rawEvents()
+        guard session === self.session else { throw Self.replacedError }
+        return AsyncStream(bufferingPolicy: .bufferingNewest(64)) { continuation in
+            let task = Task {
+                for await event in events {
+                    if let hint = NetworkTurnHint(Self.wireEvent(event)) { continuation.yield(hint) }
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
     }
 }

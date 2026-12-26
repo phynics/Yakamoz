@@ -1,12 +1,16 @@
 import Foundation
 
-/// Names one Turn. It holds no provider ID, because a restarted Node returns with a new
-/// provider ID while its Timeline and Turn IDs stay the same.
+/// The Timeline and Turn IDs survive a restart. Discovery pins individual
+/// subscriptions and responses to the provider that confirmed the Turn.
 public struct NetworkTurnAddress: Hashable, Sendable {
     public let timelineID: UUID
     public let clientTurnID: String
 
-    public init(timelineID: UUID, clientTurnID: String) {
+    /// Background checks know the exact provider that confirmed this running Turn.
+    public let providerID: String?
+
+    public init(timelineID: UUID, clientTurnID: String, providerID: String? = nil) {
+        self.providerID = providerID
         self.timelineID = timelineID
         self.clientTurnID = clientTurnID
     }

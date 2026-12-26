@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Keeps one ``NetworkTimelineModel`` for each opened Timeline, so that a Turn and its
+/// Keeps one ``NetworkTimelineModel`` for each open or observed Timeline, so that a Turn and its
 /// transcript survive navigation.
 @MainActor
 @Observable
@@ -22,6 +22,12 @@ public final class NetworkTimelineStore {
         models[timelineID] = model
         return model
     }
+
+    func suspendPermissions(for ids: Set<UUID>, recheck: @escaping () -> Void) {
+        for id in ids { models[id]?.suspendPermissions(recheck: recheck) }
+    }
+
+    func isFollowing(_ id: UUID) -> Bool { models[id]?.isBusy == true }
 
     /// Forgets the Timeline. Its Turns keep running on their Node.
     public func close(_ timelineID: UUID) {
