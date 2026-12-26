@@ -17,6 +17,7 @@ struct WindowCommands: FocusedValueKey {
     let dialogs: NetworkTimelineDialogs
     let selectedTimeline: NetworkObjectKey?
     let showAttention: @MainActor () -> Void
+    let filterTimelines: @MainActor () -> Void
 }
 
 struct TimelineCommands: FocusedValueKey {
@@ -43,6 +44,7 @@ extension FocusedValues {
 struct YakamozCommands: Commands {
     let session: NetworkClientSession
     let timelines: NetworkTimelineStore
+    @Binding var groupedByNode: Bool
 
     @Environment(\.openWindow) private var openWindow
     @FocusedValue(\.windowCommands) private var window
@@ -69,6 +71,11 @@ struct YakamozCommands: Commands {
             Button("Toggle Inspector") { active?.toggleInspector() }
                 .keyboardShortcut("i")
                 .disabled(active == nil)
+            Divider()
+            Toggle("Group by Node", isOn: $groupedByNode)
+            Button("Filter Timelines") { window?.filterTimelines() }
+                .keyboardShortcut("f")
+                .disabled(window == nil || !session.state.isOnline)
         }
 
         CommandMenu("Timeline") {

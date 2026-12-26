@@ -1,6 +1,83 @@
 import SwiftUI
 import YakamozNetwork
 
+/// The query belongs to this window. Keep the field outside the scrolling list
+/// so it is reachable even at the end of a large catalog.
+struct NetworkSidebar: View {
+    let session: NetworkClientSession
+    let timelines: NetworkTimelineStore
+    let dialogs: NetworkTimelineDialogs
+    let groupedByNode: Bool
+    @Binding var selection: NetworkSidebarSelection?
+    @Binding var filterRequest: UUID?
+    @State var filter = ""
+    let focusComposer: () -> Void
+    @FocusState private var filtering: Bool
+
+    private var listSelection: Binding<NetworkSidebarSelection?> {
+        Binding(get: { selection }, set: { value in
+            // Hiding the selected row while typing must not close its transcript.
+            if value != nil || filter.isEmpty { selection = value }
+        })
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            List(selection: listSelection) {
+                NetworkSidebarSection(session: session, timelines: timelines, dialogs: dialogs,
+                                      groupedByNode: groupedByNode, filter: filter)
+            }
+            .listStyle(.sidebar)
+            .onKeyPress(.return) {
+                guard case .timeline = selection else { return .ignored }
+                focusComposer()
+                return .handled
+            }
+            if session.state.isOnline {
+                Divider()
+                filterField.padding(10)
+            }
+        }
+    }
+
+    private var filterField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+            TextField("Filter Timelines", text: $filter)
+                .textFieldStyle(.plain)
+                .accessibilityLabel("Filter Timelines")
+                .focused($filtering)
+                .onExitCommand {
+                    if filter.isEmpty { filtering = false } else { filter = "" }
+                }
+            if filter.isEmpty {
+                Text("⌘F").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+            } else {
+                Button("Clear Filter", systemImage: "xmark.circle.fill") {
+                    filter = ""
+                    filtering = true
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("Clear Filter")
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 28)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 7))
+        .overlay {
+            if filtering { RoundedRectangle(cornerRadius: 7).strokeBorder(Color.accentColor, lineWidth: 2) }
+        }
+        .onChange(of: filterRequest, initial: true) { _, request in
+            if request != nil {
+                filtering = true
+                filterRequest = nil
+            }
+        }
+    }
+}
+
 /// Connection and Attention remain reachable even when discovery is empty.
 struct NetworkSidebarSection: View {
     @Environment(\.openWindow) private var openWindow
@@ -8,6 +85,8 @@ struct NetworkSidebarSection: View {
     let timelines: NetworkTimelineStore
     /// The list that contains this section shows them with ``NetworkTimelineDialogsView``.
     let dialogs: NetworkTimelineDialogs
+    var groupedByNode = false
+    var filter = ""
 
     private var content: NetworkSidebarContent {
         NetworkSidebarContent(catalog: session.catalog, openSessions: session.openSessions)
@@ -16,6 +95,7 @@ struct NetworkSidebarSection: View {
     var body: some View {
         let content = content
         let config = session.configuration
+        let approvals = session.state.isOnline ? timelines.attention(in: content).approvals : []
         HStack {
             Label {
                 Text("\(config.transport.name) · \(session.state.shortLabel)")
@@ -42,30 +122,36 @@ struct NetworkSidebarSection: View {
         if !session.state.isActive {
             SettingsLink { Text("Open Network Settings…") }.buttonStyle(.link)
         }
-        Label("Attention", systemImage: "hand.raised")
-            .badge(session.state.isOnline ? timelines.attention(in: content).approvals.count : 0)
+        sidebarLabel("Attention", systemImage: "hand.raised")
+            .badge(approvals.count)
             .tag(NetworkSidebarSelection.attention)
 
         if session.state.isOnline {
+            let list = content.timelineList(groupedByNode: groupedByNode, filter: filter,
+                                            waiting: Set(approvals.map(\.item.id)))
             Section("Timelines") {
                 if session.hasIncompleteTimelineList {
                     statusRow("Some Timelines may be missing. Refresh to try again.", systemImage: "exclamationmark.triangle")
-                } else if content.timelines.isEmpty {
+                }
+                if list.noMatches {
+                    statusRow(approvals.isEmpty ? "No matching Timelines." : "No matches. Showing pending approvals.",
+                              systemImage: "magnifyingglass")
+                } else if content.timelines.isEmpty && !session.hasIncompleteTimelineList {
                     statusRow("No Timelines on this network yet.", systemImage: "antenna.radiowaves.left.and.right.slash")
                 }
-                ForEach(content.timelines) { item in
-                    NetworkTimelineRow(
-                        item: item, activity: timelines.activity(for: item), startedAt: timelines.runningSince(item)
-                    )
-                        .contextMenu {
-                            Button("Open in New Window") { openWindow(value: TimelineWindow(key: item.id)) }
-                            Button("Rename…") {
-                                dialogs.rename(item.timeline)
-                            }
-                            .disabled(!session.canEditTimeline(item.id))
-                            closeButton(.timeline(item.id))
-                        }
-                        .tag(NetworkSidebarSelection.timeline(item.id))
+                ForEach(list.groups) { group in
+                    if let title = group.title {
+                        Text(title)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .help(title)
+                            .accessibilityAddTraits(.isHeader)
+                            .selectionDisabled()
+                    }
+                    ForEach(group.timelines) { item in
+                        timelineRow(item)
+                    }
                 }
             }
         }
@@ -75,7 +161,7 @@ struct NetworkSidebarSection: View {
                 ForEach(content.runtimes) { runtime in
                     let status = NetworkEntityStatus.of(runtime, isOffline: content.isOffline(runtime.key))
                     HStack(spacing: 6) {
-                        Label(runtime.name, systemImage: "cpu")
+                        sidebarLabel(runtime.name, systemImage: "cpu")
                         Spacer(minLength: 0)
                         if status != .live { NetworkStatusDot(status: status) }
                     }
@@ -108,6 +194,18 @@ struct NetworkSidebarSection: View {
         }
     }
 
+    private func timelineRow(_ item: NetworkTimelineItem) -> some View {
+        NetworkTimelineRow(item: item, activity: timelines.activity(for: item), startedAt: timelines.runningSince(item),
+                           groupedByNode: groupedByNode)
+            .contextMenu {
+                Button("Open in New Window") { openWindow(value: TimelineWindow(key: item.id)) }
+                Button("Rename…") { dialogs.rename(item.timeline) }
+                    .disabled(!session.canEditTimeline(item.id))
+                closeButton(.timeline(item.id))
+            }
+            .tag(NetworkSidebarSelection.timeline(item.id))
+    }
+
     /// Only this app forgets the object. No Node operation deletes a Timeline.
     private func closeButton(_ item: NetworkSidebarSelection) -> some View {
         Button("Close") {
@@ -118,11 +216,18 @@ struct NetworkSidebarSection: View {
         .disabled(item.key.flatMap { session.openSessions[$0] } == nil)
     }
 
+    private func sidebarLabel(_ text: String, systemImage: String) -> some View {
+        Label { Text(text) } icon: {
+            Image(systemName: systemImage).foregroundStyle(Color.secondary)
+        }
+    }
+
     private func statusRow(_ text: String, systemImage: String) -> some View {
-        Label(text, systemImage: systemImage)
+        sidebarLabel(text, systemImage: systemImage)
             .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
             .font(.callout)
             .foregroundStyle(.secondary)
+            .selectionDisabled()
     }
 }
 
@@ -131,6 +236,7 @@ struct NetworkTimelineRow: View {
     let item: NetworkTimelineItem
     let activity: NetworkTimelineActivity
     let startedAt: Date?
+    var groupedByNode = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var timeline: NetworkTimelineRef { item.timeline }
@@ -142,7 +248,7 @@ struct NetworkTimelineRow: View {
                 Text(timeline.title)
                     .fontWeight(activity == .finished ? .semibold : .regular)
                     .foregroundStyle(activity == .offline ? .secondary : .primary)
-                Text(item.subtitle)
+                Text(groupedByNode ? (item.runtime?.name ?? "No Runtime") : item.subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

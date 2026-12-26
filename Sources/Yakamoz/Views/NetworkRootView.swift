@@ -6,11 +6,14 @@ struct NetworkRootView: View {
     let session: NetworkClientSession
     let timelines: NetworkTimelineStore
     let actions: any NetworkTimelineActions
+    let groupedByNode: Bool
 
     var initialTimeline: NetworkObjectKey?
     @Environment(\.appearsActive) private var active
     @Environment(\.scenePhase) private var phase
     @State private var windowID = UUID()
+    @State private var columns = NavigationSplitViewVisibility.all
+    @State private var filterRequest: UUID?
     @State private var previous: NetworkObjectKey?
     @State private var focusRequest: UUID?
     @State private var scroll = ScrollPosition(idType: String.self)
@@ -30,14 +33,10 @@ struct NetworkRootView: View {
 
     var body: some View {
         let page = attention
-        NavigationSplitView {
-            List(selection: $selection) {
-                NetworkSidebarSection(session: session, timelines: timelines, dialogs: dialogs)
-            }
-            .onKeyPress(.return) {
-                guard selectedTimeline != nil else { return .ignored }
+        NavigationSplitView(columnVisibility: $columns) {
+            NetworkSidebar(session: session, timelines: timelines, dialogs: dialogs, groupedByNode: groupedByNode,
+                           selection: $selection, filterRequest: $filterRequest) {
                 focusRequest = UUID()
-                return .handled
             }
             .background {
                 NetworkTimelineDialogsView(
@@ -71,7 +70,11 @@ struct NetworkRootView: View {
         }
         .background(ApprovalWindowLink(selection: $selection))
         .focusedSceneValue(\.windowCommands, WindowCommands(
-            dialogs: dialogs, selectedTimeline: selectedTimeline, showAttention: { selection = .attention }
+            dialogs: dialogs, selectedTimeline: selectedTimeline, showAttention: { selection = .attention },
+            filterTimelines: {
+                columns = .all
+                filterRequest = UUID()
+            }
         ))
         .onAppear {
             if let initialTimeline, selection == nil { selection = .timeline(initialTimeline) }

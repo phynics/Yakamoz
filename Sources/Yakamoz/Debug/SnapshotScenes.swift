@@ -95,6 +95,15 @@ struct SnapshotScene {
             let session = await Self.session(running)
             return sidebar(session, transport: running)
         },
+        SnapshotScene(name: "sidebar-two-nodes", size: CGSize(width: 280, height: 680)) {
+            await groupedSidebar(filter: "")
+        },
+        SnapshotScene(name: "sidebar-filter", size: CGSize(width: 280, height: 560)) {
+            await groupedSidebar(filter: "release")
+        },
+        SnapshotScene(name: "sidebar-no-match", size: CGSize(width: 220, height: 500)) {
+            await groupedSidebar(filter: "database")
+        },
         SnapshotScene(name: "welcome", size: CGSize(width: 640, height: 420)) {
             AnyView(NetworkWelcomeView(session: NetworkClientSession(
                 configuration: .init(host: "", port: 1883, namespace: "", identity: "", isEnabled: false),
@@ -186,9 +195,44 @@ struct SnapshotScene {
     }
 
     private static func sidebar(_ session: NetworkClientSession, transport: FixtureNetworkTransport) -> AnyView {
-        AnyView(List { NetworkSidebarSection(
-            session: session, timelines: NetworkTimelineStore(transport: transport), dialogs: NetworkTimelineDialogs()
-        ) }.listStyle(.sidebar))
+        AnyView(NetworkSidebar(
+            session: session, timelines: NetworkTimelineStore(transport: transport), dialogs: NetworkTimelineDialogs(),
+            groupedByNode: false, selection: .constant(nil), filterRequest: .constant(nil), focusComposer: {}
+        ))
+    }
+
+    private static func groupedSidebar(filter: String) async -> AnyView {
+        var catalog: [DiscoveredNetworkObject] = []
+        let nodes = [
+            ("41B0AA73", "Ada", ["Fix the build", "Review changes", "Update dependencies"]),
+            ("9F27C1E0", "Swift", ["Draft release notes", "Investigate slow tests", "Prepare release"])
+        ]
+        for (prefix, name, titles) in nodes {
+            let nodeID = UUID(uuidString: prefix + "-0000-4000-8000-000000000001")!
+            let origin = NetworkProvenance(providerID: name, nodeID: nodeID)
+            let runtime = NetworkObjectKey(objectID: UUID(), providerID: name)
+            catalog.append(.runtime(NetworkRuntime(
+                key: runtime, name: name, summary: "", capabilities: [], backendHealth: .healthy,
+                backendKind: nil, backendVersion: nil, provenance: origin, compatibility: compatible
+            )))
+            for title in titles {
+                let id = title == "Fix the build" ? timelineKey.objectID : UUID()
+                catalog.append(.timeline(NetworkTimelineRef(
+                    key: .init(objectID: id, providerID: name), title: title, isArchived: false, isPrivate: false,
+                    runtimeInstanceID: runtime.objectID, attachedWorkspaceIDs: [],
+                    provenance: .init(providerID: name), compatibility: compatible
+                )))
+            }
+        }
+        let transport = FixtureNetworkTransport(objects: catalog, page: running.page, runningUpdates: running.runningUpdates)
+        let session = await Self.session(transport)
+        let store = NetworkTimelineStore(transport: transport)
+        let model = store.model(for: timelineKey.objectID)
+        await loadFixture(transport, into: model)
+        return AnyView(NetworkSidebar(
+            session: session, timelines: store, dialogs: NetworkTimelineDialogs(),
+            groupedByNode: true, selection: .constant(nil), filterRequest: .constant(nil), filter: filter, focusComposer: {}
+        ))
     }
 
     private static func attention(narrow: Bool = false) async -> AnyView {

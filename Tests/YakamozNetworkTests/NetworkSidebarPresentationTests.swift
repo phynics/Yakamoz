@@ -62,4 +62,90 @@ struct NetworkSidebarPresentationTests {
         #expect(content.timelines.count == 1)
         #expect(content.offlineKeys.isEmpty)
     }
+
+    @Test func oneGroupSurvivesAProviderRestartAndUsesAllItsRuntimeNames() {
+        let node = UUID()
+        var data = NetworkCatalogState()
+        func addProvider(_ provider: String) {
+            data.insert(.runtime(TestEntities.runtime(
+                key: TestEntities.key(runtimeID, provider: provider), name: "Swift", nodeID: node
+            )))
+            data.insert(.runtime(TestEntities.runtime(
+                key: TestEntities.key(UUID(), provider: provider), name: "Ada", nodeID: node
+            )))
+        }
+        addProvider("old")
+        data.insert(.timeline(timeline("Zebra", provider: "old")))
+        let before = NetworkSidebarContent(catalog: data).timelineList(groupedByNode: true)
+        addProvider("new")
+        // Even without its operating Runtime, a list result can use another Runtime on that provider.
+        data.insert(.timeline(timeline("Apple", provider: "new", runtime: false)))
+        let overlap = NetworkSidebarContent(catalog: data).timelineList(groupedByNode: true)
+        #expect(overlap.groups.count == 1)
+        #expect(overlap.groups.first?.title == "\(node.uuidString.prefix(8)) · Ada, Swift")
+        #expect(overlap.groups.first?.timelines.map(\.timeline.title) == ["Apple", "Zebra"])
+        data.apply(.providerEvicted(providerID: "old"))
+        let after = NetworkSidebarContent(catalog: data).timelineList(groupedByNode: true)
+        #expect(before.groups.map(\.id) == after.groups.map(\.id))
+        #expect(NetworkSidebarContent(catalog: data).timelineList(filter: node.uuidString).groups.count == 1)
+    }
+
+    @Test func fallbackProvidersWithTheSamePrefixStaySeparate() {
+        let data = catalog(timeline("One", provider: "provider-1"), timeline("Two", provider: "provider-2"),
+                           providers: ["provider-1", "provider-2"])
+        let content = NetworkSidebarContent(catalog: data)
+        #expect(content.timelineList().groups.count == 1)
+        let grouped = content.timelineList(groupedByNode: true)
+        #expect(Set(grouped.groups.map(\.id)).count == 2)
+        #expect(Set(grouped.groups.map(\.title)).count == 2)
+        #expect(content.timelineList(filter: "provider-2").groups.first?.timelines.map(\.timeline.title) == ["Two"])
+    }
+
+    @Test func advertisedNodeSurvivesRestartWithoutARuntime() {
+        let node = UUID()
+        let id = UUID()
+        func row(_ provider: String) -> NetworkTimelineRef {
+            TestEntities.timeline(key: TestEntities.key(id, provider: provider), title: "Build", nodeID: node)
+        }
+        let current = row("new")
+        let old = row("old")
+        let before = NetworkSidebarContent(catalog: catalog(old, providers: [])).timelineList(groupedByNode: true)
+        // NetworkClientSession moves the open session to the new key when the old provider goes away.
+        let content = NetworkSidebarContent(catalog: catalog(current, providers: []), openSessions: [current.key: .timeline(current)])
+        let result = content.timelineList(groupedByNode: true, filter: node.uuidString)
+        #expect(result.groups.map(\.id) == [.node(node)])
+        #expect(result.groups.map(\.id) == before.groups.map(\.id))
+        #expect(result.groups.first?.timelines.map(\.id) == [current.key])
+        let waiting = content.timelineList(groupedByNode: true, filter: "other", waiting: [current.key])
+        #expect(waiting.groups.first?.timelines.map(\.id) == [current.key])
+    }
+
+    @Test func filterMatchesTitleRuntimeAndFullNodeIDWithoutHidingApprovals() {
+        let node = UUID()
+        let pending = timeline("Approval", provider: "remote")
+        var data = catalog(timeline("Résumé"), pending, providers: [])
+        data.insert(.runtime(TestEntities.runtime(key: TestEntities.key(runtimeID, provider: "p1"),
+                                                  name: "Build Agent", nodeID: node)))
+        let content = NetworkSidebarContent(catalog: data)
+        for query in [" résu ", "aGENT", node.uuidString.lowercased(), String(node.uuidString.prefix(8))] {
+            #expect(content.timelineList(filter: query).groups.first?.timelines.map(\.timeline.title) == ["Résumé"])
+        }
+        #expect(content.timelineList(filter: " \n ").groups.first?.timelines.count == 2)
+        #expect(content.timelineList(filter: "unmatched").groups.isEmpty)
+        let onlyApproval = content.timelineList(groupedByNode: true, filter: "unmatched", waiting: [pending.key])
+        #expect(onlyApproval.noMatches)
+        #expect(onlyApproval.groups.flatMap(\.timelines).map(\.id) == [pending.key])
+        let both = content.timelineList(filter: "agent", waiting: [pending.key])
+        #expect(!both.noMatches)
+        #expect(both.groups.flatMap(\.timelines).map(\.timeline.title) == ["Approval", "Résumé"])
+        #expect(content.timelineList(filter: "approval", waiting: [pending.key]).groups.first?.timelines.count == 1)
+    }
+
+    @Test func filterKeepsWaitingTimelineAmongSixty() {
+        var data = NetworkCatalogState()
+        let rows = (1...60).map { timeline("Task \($0)") }
+        for row in rows { data.insert(.timeline(row)) }
+        let list = NetworkSidebarContent(catalog: data).timelineList(filter: "Task 13", waiting: [rows[59].key])
+        #expect(list.groups.flatMap(\.timelines).map(\.timeline.title) == ["Task 13", "Task 60"])
+    }
 }
