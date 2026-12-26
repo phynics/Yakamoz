@@ -86,7 +86,7 @@ struct NetworkWelcomeView: View {
             ContentUnavailableView {
                 Label("Connect to a Gnostic Network", systemImage: "network")
             } description: {
-                Text("Yakamoz shows the Timelines of the Nodes on your network and runs Turns on them. You need the address and the namespace of the broker.")
+                Text("Yakamoz shows the Timelines of the Nodes on your network and runs Turns on them. You need the address and the namespace of the \(session.configuration.transport.endpoint).")
             } actions: {
                 SettingsLink { Text("Set Up the Connection…") }
                     .buttonStyle(.borderedProminent)

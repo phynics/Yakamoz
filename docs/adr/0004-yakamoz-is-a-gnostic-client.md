@@ -24,5 +24,9 @@ moves it to the final 0.5.0 release.
 Local chat was to stay until the client was proven against a real Node. The live tests now run
 against one, and [ADR 0005](0005-remove-local-chat.md) removes local chat.
 
-Commits after the pinned revision can change the API without notice. Moving the pin is
+Apple Silicon builds include the Zenoh C library statically and default to the same
+transport as new Nodes. MQTT remains available on both architectures. An old profile
+without a transport always means MQTT, including when its port is nonstandard.
+
+Newer releases can change the API. Moving the pin is
 deliberate work with its own issue, and it follows the same steps as the original bump.

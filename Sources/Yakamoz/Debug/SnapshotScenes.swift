@@ -10,6 +10,12 @@ struct SnapshotScene {
     let view: @MainActor () async -> AnyView
 
     static let all: [SnapshotScene] = [
+        SnapshotScene(name: "settings-mqtt", size: CGSize(width: 520, height: 740)) { await settings(.mqtt) },
+        SnapshotScene(name: "settings-zenoh", size: CGSize(width: 520, height: 580)) { await settings(.zenoh) },
+        SnapshotScene(name: "settings-off", size: CGSize(width: 520, height: 580)) { await settings(.preferred, enabled: false) },
+        SnapshotScene(name: "welcome-zenoh") {
+            AnyView(NetworkWelcomeView(session: offline))
+        },
         SnapshotScene(name: "sidebar-incomplete", size: CGSize(width: 280, height: 500)) {
             let transport = FixtureNetworkTransport(objects: objects, page: .init(entries: []))
             transport.failsTimelineList = true
@@ -107,6 +113,24 @@ struct SnapshotScene {
     ]
 
     // MARK: - Fixtures
+
+    private static var offline: NetworkClientSession {
+        NetworkClientSession(
+            configuration: .init(transport: .zenoh, host: "localhost", port: 7447, namespace: "fixture", identity: "fixture", isEnabled: false),
+            transport: running
+        )
+    }
+
+    private static func settings(_ kind: NetworkTransportKind, enabled: Bool = true) async -> AnyView {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("yakamoz-snapshot-\(UUID())").path
+        let settings = NetworkSettings(defaults: UserDefaults(suiteName: path)!)
+        settings.transport = kind
+        settings.isEnabled = enabled
+        let secrets = UserDefaultsSecretStore(suiteName: path + ".secrets")
+        let session = NetworkClientSession(configuration: settings.configuration(secrets: secrets), transport: running)
+        await session.start()
+        return AnyView(NetworkSettingsView(settings: settings, session: session, secrets: secrets))
+    }
 
     private static func sidebar(_ session: NetworkClientSession, transport: FixtureNetworkTransport) -> AnyView {
         AnyView(List { NetworkSidebarSection(

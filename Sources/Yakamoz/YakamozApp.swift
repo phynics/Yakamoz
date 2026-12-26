@@ -64,6 +64,10 @@ struct YakamozApp: App {
         workspaceController = NetworkWorkspaceController(transport: transport)
         session = NetworkClientSession(
             configuration: configuration, transport: transport,
+            onNetworkChange: { [timelines, workspaceController] in
+                timelines.reset()
+                workspaceController.reset()
+            },
             onTimelineConflict: timelines.close
         )
 

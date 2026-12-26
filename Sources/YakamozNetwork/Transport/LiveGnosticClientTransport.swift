@@ -48,7 +48,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
             host: configuration.host,
             port: configuration.port,
             namespace: configuration.namespace,
-            transport: .mqtt,
+            transport: configuration.transport == .zenoh ? .zenoh : .mqtt,
             username: configuration.username,
             password: configuration.password
         )
@@ -81,7 +81,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
         // The later call stopped this session, but its objects are still readable.
         guard attempt == self.attempt else { throw Self.replacedError }
         startForwarding(updates)
-        startMonitoring(session)
+        startMonitoring(session, endpoint: configuration.transport.endpoint)
         for entry in existing {
             if let object = Self.map(entry) {
                 continuation?.yield(.discovered(object))
@@ -117,12 +117,12 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
     }
 
     /// A Gnostic session never reconnects, and it reports a loss only as a flag.
-    private func startMonitoring(_ session: GnosticConsumerSession) {
+    private func startMonitoring(_ session: GnosticConsumerSession, endpoint: String) {
         monitorTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled, session.hasLostConnection else { continue }
-                self?.continuation?.yield(.connectionLost(reason: "The broker connection closed."))
+                self?.continuation?.yield(.connectionLost(reason: "The \(endpoint) connection closed."))
                 return
             }
         }
@@ -242,7 +242,7 @@ public final class LiveGnosticClientTransport: GnosticClientTransport {
         case GnosticConsumerSessionError.invalidCredentials:
             return .connectionFailed(message(for: error))
         case GnosticConsumerSessionError.brokerUnreachable:
-            text = "The broker did not answer in time. Check the host and the port."
+            text = "The \(configuration.transport.endpoint) did not answer in time. Check the host and the port."
         case let GnosticConsumerSessionError.connectionFailed(detail):
             // The detail is the Swift description of an error, so it goes only to the log.
             Log.network.error("network connection failed: \(detail)")

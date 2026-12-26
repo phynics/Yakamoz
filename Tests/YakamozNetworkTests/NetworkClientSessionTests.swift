@@ -675,6 +675,52 @@ struct NetworkClientSessionTests {
         #expect(await openObjects { $0.namespace = "team" } == 0)
     }
 
+    @Test func `changing transport clears shared Timeline state even at the same address`() async throws {
+        let transport = FakeGnosticTransport()
+        let turns = ScriptedTurnTransport()
+        let store = NetworkTimelineStore(transport: turns)
+        let session = NetworkClientSession(
+            configuration: makeConfiguration(), transport: transport, onNetworkChange: store.reset
+        )
+        await session.start()
+        let key = TestEntities.key(UUID())
+        let timeline = TestEntities.timeline(key: key, title: "Private")
+        await transport.emit(.discovered(.timeline(timeline)))
+        try await eventually("the original Timeline") { session.isLive(key) }
+        session.openSession(key)
+        let old = store.model(for: key.objectID)
+        old.draft = "private draft"
+        old.send("hi")
+        let turn = try #require(old.turns.last?.id)
+        try await turns.wait(for: .run(turn, prompt: "hi"))
+        let request = NetworkTurnPermission(id: "one", toolCallID: "tool", title: "Read", status: .pending)
+        turns.emit(.init(sequence: 1, permissions: [request]), for: turn)
+        try await eventually("the request") { old.turns.last?.pendingPermissions == [request] }
+
+        await session.reconnect()
+        #expect(store.model(for: key.objectID) === old)
+        #expect(session.closedKeys.isEmpty)
+        var other = makeConfiguration()
+        other.transport = .zenoh
+        await session.update(configuration: other)
+        #expect(store.model(for: key.objectID) === old)
+        await session.reconnect()
+        await transport.emit(.discovered(.timeline(timeline)))
+        try await eventually("the same ID on another network") { session.isLive(key) }
+        #expect(session.closedKeys == [key])
+        #expect(session.openSessions.isEmpty)
+        let replacement = store.model(for: key.objectID)
+        #expect(replacement !== old)
+        #expect(replacement.draft.isEmpty)
+        #expect(replacement.turns.isEmpty)
+        // An action that still holds the old model must not send anything to the new Node.
+        #expect(!old.sendDraft())
+        await old.answer(request, in: turn, approved: true)
+        await old.cancel(turn)
+        #expect(!turns.calls.contains(.answer(request.id, approved: true)))
+        #expect(!turns.calls.contains(.cancel(turn)))
+    }
+
     @Test func `the same network keeps the open objects`() async {
         #expect(await openObjects { _ in } == 1)
         #expect(await openObjects { $0.username = "operator" } == 1)

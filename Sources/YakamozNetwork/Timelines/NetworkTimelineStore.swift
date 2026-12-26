@@ -22,4 +22,11 @@ public final class NetworkTimelineStore {
     public func close(_ timelineID: UUID) {
         models.removeValue(forKey: timelineID)?.detach()
     }
+
+    /// A different network can use the same IDs. No draft, observer or read
+    /// mark from the old network may be reused there.
+    public func reset() {
+        for model in models.values { model.detach() }
+        models.removeAll()
+    }
 }

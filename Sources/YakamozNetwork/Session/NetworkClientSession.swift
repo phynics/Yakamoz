@@ -41,6 +41,7 @@ public final class NetworkClientSession {
     private var attempted: NetworkBrokerConfiguration?
 
     private let transport: any GnosticClientTransport
+    private let onNetworkChange: @MainActor () -> Void
     private let onTimelineConflict: @MainActor (UUID) -> Void
     public private(set) var ambiguousTimelineIDs: Set<UUID> = []
     private let backoff: BackoffSchedule
@@ -60,6 +61,7 @@ public final class NetworkClientSession {
         retryLimit: Int = 5,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         now: @escaping @Sendable () -> Date = { Date() },
+        onNetworkChange: @escaping @MainActor () -> Void = {},
         onTimelineConflict: @escaping @MainActor (UUID) -> Void = { _ in }
     ) {
         self.configuration = configuration
@@ -69,6 +71,7 @@ public final class NetworkClientSession {
         self.retryLimit = max(0, retryLimit)
         self.sleep = sleep
         self.now = now
+        self.onNetworkChange = onNetworkChange
         self.onTimelineConflict = onTimelineConflict
         state = .disabled
         catalog = NetworkCatalogState()
@@ -341,6 +344,9 @@ public final class NetworkClientSession {
             closedKeys.append(contentsOf: openSessions.keys)
             openSessions.removeAll()
             resetCatalog()
+            // A Turn may retry after disconnect. Detach it before the next
+            // connection can accept calls for a UUID reused by another Node.
+            onNetworkChange()
         }
         attempted = configuration
         var attempt = startAttempt
