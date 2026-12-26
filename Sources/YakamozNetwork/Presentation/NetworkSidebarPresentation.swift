@@ -2,7 +2,7 @@ import Foundation
 
 /// The selected object of the Network sections.
 public enum NetworkSidebarSelection: Hashable, Sendable {
-    case attention
+    case attention, network
     case runtime(NetworkObjectKey)
     case timeline(NetworkObjectKey)
     case workspace(NetworkObjectKey)
@@ -10,7 +10,7 @@ public enum NetworkSidebarSelection: Hashable, Sendable {
     /// The provider-scoped identity behind the selection.
     public var key: NetworkObjectKey? {
         switch self {
-        case .attention: nil
+        case .attention, .network: nil
         case let .runtime(value), let .timeline(value), let .workspace(value):
             value
         }

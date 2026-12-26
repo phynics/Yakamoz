@@ -16,6 +16,8 @@ struct WindowCommands: FocusedValueKey {
     typealias Value = Self
     let dialogs: NetworkTimelineDialogs
     let selectedTimeline: NetworkObjectKey?
+    let showNetwork: @MainActor () -> Void
+    let reports: NetworkNodeReports
     let showAttention: @MainActor () -> Void
     let filterTimelines: @MainActor () -> Void
 }
@@ -65,6 +67,9 @@ struct YakamozCommands: Commands {
         }
 
         CommandGroup(after: .sidebar) {
+            Button("Network") { window?.showNetwork() }
+                .keyboardShortcut("0")
+                .disabled(window == nil)
             Button("Attention") { window?.showAttention() }
                 .keyboardShortcut("1")
                 .disabled(window == nil)
@@ -107,7 +112,10 @@ struct YakamozCommands: Commands {
         }
 
         CommandMenu("Network") {
-            Button("Refresh") { Task { await session.forceRefresh() } }
+            Button("Refresh") {
+                window?.reports.revision += 1
+                Task { await session.forceRefresh() }
+            }
                 .keyboardShortcut("r")
                 .disabled(!session.state.isOnline)
             Button("Reconnect") { Task { await session.reconnect() } }

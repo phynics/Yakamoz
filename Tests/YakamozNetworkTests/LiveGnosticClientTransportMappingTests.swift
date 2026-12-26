@@ -13,6 +13,20 @@ import Testing
 struct LiveGnosticClientTransportMappingTests {
     private let providerID = "provider.one"
 
+    @Test func nodeDiagnosticsIncludeFailuresAndCounts() {
+        let id = UUID()
+        let result = LiveGnosticClientTransport.map(NodeDiagnostics(
+            nodeID: UUID(), runtimeInstances: [.init(id: id, name: "Ada", health: .healthy, quarantined: true)],
+            timelines: [], workspaces: [],
+            turns: .init(inFlight: 4, completed: 12, observationPending: 0, observationClosed: false),
+            observer: .init(liveObservations: 0, cleanupFailures: 2, retainedInFlight: 0, retainedCompleted: 0, retainedTombstones: 0)
+        ))
+        #expect(result.running == 4)
+        #expect(result.completed == 12)
+        #expect(result.cleanupFailures == 2)
+        #expect(result.problems[id] == "Quarantined")
+    }
+
     private func entry(
         objectType: String,
         objectID: UUID = UUID(),

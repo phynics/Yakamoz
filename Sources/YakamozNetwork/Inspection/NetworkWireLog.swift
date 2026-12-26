@@ -60,6 +60,7 @@ public protocol NetworkInspectionTransport: Sendable {
     /// The events of the current connection. The stream does not end when that connection
     /// closes, so cancel the iteration. Throws when there is no connection.
     func wireEvents() async throws -> AsyncStream<NetworkWireEvent>
+    func nodeDiagnostics(providerID: String) async throws -> NetworkNodeDiagnostics
     func timelineDiagnostics(_ timelineID: UUID) async throws -> NetworkTimelineDiagnostics
 }
 

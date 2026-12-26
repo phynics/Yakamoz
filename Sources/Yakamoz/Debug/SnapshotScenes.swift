@@ -162,6 +162,8 @@ struct SnapshotScene {
             transport.projectRoots = .failure(NetworkCallError(reasonCode: "callTimedOut", isRetryable: true))
             return await newTimeline(transport)
         },
+        SnapshotScene(name: "network-page", size: CGSize(width: 700, height: 768)) { await network() },
+        SnapshotScene(name: "network-page-node-silent", size: CGSize(width: 700, height: 768)) { await network(silent: true) },
         SnapshotScene(name: "inspector", size: CGSize(width: 360, height: 640)) {
             AnyView(NetworkInspectorView(timelineID: timelineKey.objectID, isOnline: true, transport: running))
         },
@@ -192,6 +194,18 @@ struct SnapshotScene {
             text: .constant(text), isSending: false, onSend: {}, onCancel: {},
             isDisabled: reason != nil, disabledReason: reason, maximumPromptBytes: 100
         ))
+    }
+
+    private static func network(silent: Bool = false) async -> AnyView {
+        let extra = NetworkRuntime(
+            key: .init(objectID: UUID(), providerID: "worker-02"), name: "Package builder", summary: "",
+            capabilities: [], backendHealth: .failed, backendKind: nil, backendVersion: nil,
+            provenance: .init(providerID: "worker-02", nodeID: UUID(uuidString: "98B210AF-0000-4000-8000-000000000002")), compatibility: compatible
+        )
+        let transport = FixtureNetworkTransport(objects: objects + [.runtime(extra)], page: .init(entries: []))
+        if silent { transport.silentProviders = ["worker-02"] }
+        return AnyView(NetworkPage(session: await Self.session(transport), timelines: .init(transport: transport),
+                                   reports: NetworkNodeReports(), open: { _ in }).environment(\.networkInspection, transport))
     }
 
     private static func sidebar(_ session: NetworkClientSession, transport: FixtureNetworkTransport) -> AnyView {
@@ -264,7 +278,7 @@ struct SnapshotScene {
         .runtime(NetworkRuntime(
             key: .init(objectID: runtimeID, providerID: provider), name: "Fixture Agent", summary: "",
             capabilities: [], backendHealth: .healthy, backendKind: nil, backendVersion: nil,
-            provenance: .init(providerID: provider), compatibility: compatible
+            provenance: .init(providerID: provider, nodeID: UUID(uuidString: "46279C5D-0000-4000-8000-000000000001")), compatibility: compatible
         )),
         .timeline(NetworkTimelineRef(
             key: timelineKey, title: "Fix the build", isArchived: false, isPrivate: false,

@@ -6,8 +6,9 @@ import Testing
 @MainActor
 struct DiscoveryLiveTests {
     @Test func `finds the objects of the harness Node`() async throws {
+        let transport = LiveGnosticClientTransport()
         let session = NetworkClientSession(
-            configuration: HarnessNode.configuration(), transport: LiveGnosticClientTransport(), retryLimit: 0
+            configuration: HarnessNode.configuration(), transport: transport, retryLimit: 0
         )
         await session.start()
         #expect(session.state == .online)
@@ -20,6 +21,9 @@ struct DiscoveryLiveTests {
         let timeline = try #require(
             session.catalog.timelines.values.first { $0.key.objectID == HarnessNode.fixtureTimelineID }
         )
+        let node = try await transport.nodeDiagnostics(providerID: timeline.key.providerID)
+        #expect(node.nodeID == timeline.provenance.nodeID)
+        #expect(node.running >= 0 && node.completed >= 0)
         #expect(timeline.runtimeInstanceID == HarnessNode.fixtureRuntimeID)
         #expect(session.catalog.runtime(for: timeline)?.key.objectID == HarnessNode.fixtureRuntimeID)
         let incompatible = session.catalog.timelines.values.filter { !$0.compatibility.isCompatible }

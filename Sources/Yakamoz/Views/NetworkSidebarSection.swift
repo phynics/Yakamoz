@@ -7,6 +7,7 @@ struct NetworkSidebar: View {
     let session: NetworkClientSession
     let timelines: NetworkTimelineStore
     let dialogs: NetworkTimelineDialogs
+    var reports: NetworkNodeReports?
     let groupedByNode: Bool
     @Binding var selection: NetworkSidebarSelection?
     @Binding var filterRequest: UUID?
@@ -24,7 +25,7 @@ struct NetworkSidebar: View {
     var body: some View {
         VStack(spacing: 0) {
             List(selection: listSelection) {
-                NetworkSidebarSection(session: session, timelines: timelines, dialogs: dialogs,
+                NetworkSidebarSection(session: session, timelines: timelines, dialogs: dialogs, reports: reports,
                                       groupedByNode: groupedByNode, filter: filter)
             }
             .listStyle(.sidebar)
@@ -85,6 +86,7 @@ struct NetworkSidebarSection: View {
     let timelines: NetworkTimelineStore
     /// The list that contains this section shows them with ``NetworkTimelineDialogsView``.
     let dialogs: NetworkTimelineDialogs
+    var reports: NetworkNodeReports?
     var groupedByNode = false
     var filter = ""
 
@@ -105,7 +107,10 @@ struct NetworkSidebarSection: View {
             .labelStyle(.titleAndIcon)
             Spacer()
             if session.state.isOnline {
-                Button("Refresh Network", systemImage: "arrow.clockwise") { Task { await session.forceRefresh() } }
+                Button("Refresh Network", systemImage: "arrow.clockwise") {
+                    reports?.revision += 1
+                    Task { await session.forceRefresh() }
+                }
                     .help("Refresh Network")
                 Button("New Timeline", systemImage: "plus") { dialogs.isCreating = true }
                     .help("New Timeline").disabled(session.usableRuntimes.isEmpty)
@@ -125,6 +130,17 @@ struct NetworkSidebarSection: View {
         sidebarLabel("Attention", systemImage: "hand.raised")
             .badge(approvals.count)
             .tag(NetworkSidebarSelection.attention)
+        let nodes = session.state.isOnline ? NetworkNode.groups(in: session.catalog) : []
+        HStack {
+            sidebarLabel("Network", systemImage: "network")
+            if reports?.hasWarnings(in: nodes) == true || nodes.contains(where: { $0.hasWarning }) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    .accessibilityLabel("Network requires attention")
+            }
+            Spacer()
+            if session.state.isOnline { Text(nodes.count, format: .number).foregroundStyle(.secondary) }
+        }
+        .tag(NetworkSidebarSelection.network)
 
         if session.state.isOnline {
             let list = content.timelineList(groupedByNode: groupedByNode, filter: filter,

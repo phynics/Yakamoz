@@ -11,6 +11,7 @@ struct NetworkRootView: View {
     var initialTimeline: NetworkObjectKey?
     @Environment(\.appearsActive) private var active
     @Environment(\.scenePhase) private var phase
+    @State private var reports = NetworkNodeReports()
     @State private var windowID = UUID()
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var filterRequest: UUID?
@@ -34,7 +35,7 @@ struct NetworkRootView: View {
     var body: some View {
         let page = attention
         NavigationSplitView(columnVisibility: $columns) {
-            NetworkSidebar(session: session, timelines: timelines, dialogs: dialogs, groupedByNode: groupedByNode,
+            NetworkSidebar(session: session, timelines: timelines, dialogs: dialogs, reports: reports, groupedByNode: groupedByNode,
                            selection: $selection, filterRequest: $filterRequest) {
                 focusRequest = UUID()
             }
@@ -49,7 +50,7 @@ struct NetworkRootView: View {
             Group {
                 if let selection {
                     NetworkDetailView(
-                        network: selection, session: session, timelines: timelines, selection: $selection,
+                        network: selection, session: session, timelines: timelines, reports: reports, selection: $selection,
                         scroll: $scroll, focusRequest: $focusRequest, previous: previous, attention: page
                     )
                 } else {
@@ -68,9 +69,13 @@ struct NetworkRootView: View {
                 }
             }
         }
+        .onChange(of: session.catalog.keys.map(\.providerID).sorted()) {
+            reports.retain(NetworkNode.groups(in: session.catalog))
+        }
         .background(ApprovalWindowLink(selection: $selection))
         .focusedSceneValue(\.windowCommands, WindowCommands(
-            dialogs: dialogs, selectedTimeline: selectedTimeline, showAttention: { selection = .attention },
+            dialogs: dialogs, selectedTimeline: selectedTimeline,
+            showNetwork: { selection = .network }, reports: reports, showAttention: { selection = .attention },
             filterTimelines: {
                 columns = .all
                 filterRequest = UUID()
@@ -103,6 +108,7 @@ struct NetworkDetailView: View {
     let network: NetworkSidebarSelection
     let session: NetworkClientSession
     let timelines: NetworkTimelineStore
+    let reports: NetworkNodeReports
     @Binding var selection: NetworkSidebarSelection?
 
     @Binding var scroll: ScrollPosition
@@ -121,6 +127,8 @@ struct NetworkDetailView: View {
     var body: some View {
         let openTimeline: (NetworkObjectKey) -> Void = { selection = .timeline($0) }
         switch network {
+        case .network:
+            NetworkPage(session: session, timelines: timelines, reports: reports, open: openTimeline)
         case .attention:
             NetworkAttentionView(page: attention, coverage: coverage, back: previous.map { key in
                 { openTimeline(session.currentKey(for: key)) }

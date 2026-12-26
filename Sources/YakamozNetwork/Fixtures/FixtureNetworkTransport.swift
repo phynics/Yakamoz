@@ -81,6 +81,13 @@ public final class FixtureNetworkTransport: GnosticClientTransport, NetworkTurnT
         }
     }
 
+    public var silentProviders: Set<String> = []
+
+    public func nodeDiagnostics(providerID: String) async throws -> NetworkNodeDiagnostics {
+        if silentProviders.contains(providerID) { throw NetworkCallError(reasonCode: "callTimedOut") }
+        return NetworkNodeDiagnostics(nodeID: nil, running: 2, completed: 31, cleanupFailures: 0, problems: [:], names: [:])
+    }
+
     public func timelineDiagnostics(_: UUID) async throws -> NetworkTimelineDiagnostics {
         NetworkTimelineDiagnostics(
             sessionState: "resumable", contextWasLost: false, sessionMessage: nil, journalState: "writable", journalMessage: nil

@@ -74,6 +74,12 @@ public final class NetworkTimelineStore {
         return activity(for: item, model: model, turns: turns)
     }
 
+    public func followedCount(on node: NetworkNode) -> Int {
+        Set(node.timelines.map(\.key.objectID)).reduce(0) { total, id in
+            total + (models[id]?.turns.count { $0.phase == .running } ?? 0)
+        }
+    }
+
     public func runningSince(_ item: NetworkTimelineItem) -> Date? {
         guard !item.isAmbiguous else { return nil }
         return models[item.id.objectID]?.turns.last(where: { $0.phase == .running })?.startedAt

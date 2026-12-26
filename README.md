@@ -128,6 +128,7 @@ front window. Closing a Timeline removes it from every window that shares it.
 | --- | --- |
 | ⌘N | New Timeline |
 | ⇧⌘N | New Window |
+| ⌘0 | Network |
 | ⌘1 | Attention |
 | ⌘F | Filter Timelines |
 | ⌘I | Toggle the inspector |

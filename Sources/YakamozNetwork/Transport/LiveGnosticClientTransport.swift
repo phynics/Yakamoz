@@ -696,6 +696,32 @@ extension LiveGnosticClientTransport: NetworkInspectionTransport {
         }
     }
 
+    public func nodeDiagnostics(providerID: String) async throws -> NetworkNodeDiagnostics {
+        guard let session else { throw NetworkCallError(reasonCode: "notConnected") }
+        let value = try await discoveryReads.read(on: providerID) {
+            try await session.diagnosticsClient(timeout: .seconds(5)).node(providerID: providerID)
+        }
+        guard session === self.session else { throw Self.replacedError }
+        return Self.map(value)
+    }
+
+    static func map(_ value: NodeDiagnostics) -> NetworkNodeDiagnostics {
+        var problems: [UUID: String] = [:]
+        var names: [UUID: String] = [:]
+        for runtime in value.runtimeInstances {
+            names[runtime.id] = runtime.name
+            if runtime.quarantined { problems[runtime.id] = "Quarantined" }
+            else if runtime.health == .failed { problems[runtime.id] = "Failed" }
+        }
+        for workspace in value.workspaces {
+            names[workspace.id] = workspace.uri
+            if workspace.status != .available { problems[workspace.id] = "Limited" }
+        }
+        return NetworkNodeDiagnostics(nodeID: value.nodeID, running: value.turns.inFlight,
+                                      completed: value.turns.completed, cleanupFailures: value.observer.cleanupFailures,
+                                      problems: problems, names: names)
+    }
+
     public func timelineDiagnostics(_ timelineID: UUID) async throws -> NetworkTimelineDiagnostics {
         try requireUniqueTimeline(timelineID)
         guard let session else { throw NetworkCallError(reasonCode: "notConnected") }
