@@ -2,7 +2,13 @@
 
 How a Timeline, its Executor and its files can be on different machines, and how work continues when a machine moves or disappears.
 
-**Status:** the design is approved. Nothing here is built or tested. Code was read at Gnostic `8ec79e76` and Axoloty `5af91d0b`. Everything is new unless the text says "today".
+**Approved design.** “Today” refers to the original baseline at Gnostic
+`8ec79e76` and Axoloty `5af91d0b`. The design describes target behavior.
+Track delivery and verification in [#102](https://github.com/phynics/Yakamoz/issues/102).
+
+On 27 December 2026 the owner selected [three designs for steps 1 and 2](gnostic-contract-decisions.md).
+The corresponding entries in §14 record the choices. The interfaces still need
+Gnostic review, approval and a supported release.
 
 **Conventions:** text in quotes or boxes is exact screen text. Bold words are buttons or menu items. Machine names are examples. All sizes are bytes.
 
@@ -70,6 +76,7 @@ The screen never says Node, Span, Session, term or journal, except in the Inspec
 ### 1.3 Journal
 
 - Extend today's versioned, checksummed journal. Give new records explicit versions. An older writer must refuse a journal that it does not support.
+- Upgrade v1 to v2 explicitly while offline. Check a separate copy, retain the original offline and prevent downgrade through either startup or a direct journal open.
 - Write each admission and its operation outcome in one durable append before confirming or dispatching. Rebuild indices from records.
 - A torn tail never counts as a receipt. Quarantine authority that can't be verified and successors that compete. Restoring an old backup never permits writing.
 - A cold start restores every active held Timeline and its attachment intents, also when its Executor is remote or gone. Recovered staging and release records stay inactive.
@@ -82,14 +89,16 @@ The screen never says Node, Span, Session, term or journal, except in the Inspec
 ```text
 Trip notes
 Held by iPhone · OpenAI API on iPhone · Folder: iPhone · + travel-docs (MacBook)
+Text goes to OpenAI
 ```
 
-- If all parts are on one machine: "All on this iPhone" or "All on Studio". A click shows the full form.
-- With OpenAI API on iPhone, the short form names it: "Held on iPhone · OpenAI API". On an iPhone, "All on this iPhone" is only for Apple on-device.
+- Ask the holder for one consistent view on open. Keep part availability separate from Turn outcomes. A click shows the full form.
+- If all parts are on Studio, show “All on Studio”. Append “Text goes to OpenAI” for an external model at OpenAI, or “Model destination unknown” if undeclared. Keep external and unknown destinations visible in compact layouts and VoiceOver.
+- With OpenAI API on iPhone, show “Held on iPhone · OpenAI API · Text goes to OpenAI”. Reserve “All on this iPhone” for Apple on-device with all parts on that phone.
 - A Workspace shows its access: "instrument (bench, read only)".
 - A missing part shows a hatched background and the word: "OpenAI API on iPhone, missing". Meaning never depends on color, pattern or faded text alone.
-- In a narrow pane the bar becomes "3 machines ▾".
-- VoiceOver reads each part: "Executor, OpenAI API, on iPhone, available, button".
+- In a narrow pane the bar can collapse to “3 machines ▾” with the same destination disclosure.
+- VoiceOver reads each part, including “Executor, OpenAI API, on iPhone, available, text goes to OpenAI, button”.
 
 Each part is a menu that changes only that part:
 
@@ -101,7 +110,9 @@ Each part is a menu that changes only that part:
 | Workspace | **Access…**, **Detach…**, Show in Network |
 | + | **Attach Workspace…** |
 
-An action that a machine can't do stays visible and disabled, with its reason: "Studio runs an older Gnostic and can't give up Timelines." Under it is the fallback, **Continue in a New Timeline…** (section 8.4).
+Keep unsupported actions disabled and explain why. Offer **Continue in a New Timeline…**
+with a reviewed note only when both machines support handover (§8.4). If neither transfer nor
+handover is available, explain that new work starts independently with no history.
 
 ### 2.2 Sidebar and Network
 
@@ -109,9 +120,12 @@ The sidebar lists Timelines. A row has the title, then the holder's name. A Time
 
 **Network** (⌘0) has a switch, **Machines · Executors · Workspaces**, and groups entries by declared tier. A machine's state is one of the words "Looking up", "Silent" or "Offline". A lost machine is not visible. The screen never says that it stopped.
 
-- *Machines*: what each machine holds and offers.
-- *Executors*: where text goes, "2 of 3 busy", and the Timelines that use it.
-- *Workspaces*: who reads, who writes, and who has the write lock.
+The source filters all three views before transmission (§§4.4–4.5). Exclude
+local-only Timelines from listings, references, activity and totals.
+
+- **Machines** shows authorized holdings and offers.
+- **Executors** shows where text goes and the visible Timelines using it. Show “Busy” unless an authorized count such as “2 of 3 busy” is available.
+- **Workspaces** shows permitted readers, writers and lock holders. An undisclosed lock owner can still block a write.
 
 ### 2.3 Delivery states
 
@@ -154,7 +168,12 @@ Section 11.4 has the rules for signatures and deadlines.
 
 ## 3. A Timeline starts on the iPhone
 
-An iPhone app can't start other programs, so Codex CLI can't run there. Yakamoz for iPhone contains a foreground Gnostic Node and its own Executor. The Node starts without a broker. It keeps its journals in the app container, uses the same checks for local work, and joins a fleet only when told to.
+An iPhone app can't start other programs, so Codex CLI can't run there.
+Under [ADR 0006](../adr/0006-timeline-hosting-by-platform.md), an iPhone-only
+target supplies its own Executor through a typed interface to a foreground
+Gnostic Node. The Node starts without a broker. It keeps its journals in the
+app container, uses the same checks for local work, and joins a fleet only
+when told to.
 
 ### 3.1 First start
 
@@ -179,12 +198,12 @@ files you add. They have no shell.
 - **Apple on-device** is disabled where iOS says it is not available, with iOS's reason. Its context window is 4,096 tokens on current iOS 26 devices and 8,192 on newer hardware.
 - An existing Timeline never changes its Executor by itself, also when a key is saved or an Executor stops being available.
 - With neither: "No Executor on this iPhone. You can write a draft, or start on another machine." **Save Draft**, **Pair with a Mac…**, or **Choose a Computer…** when connected.
-- The iPhone's files are an app-owned folder and the Files folders that the person picks. There is no shell, no access to the whole device and no Apple Notes API.
+- The starting Folder belongs to the app. Each folder picked in Files is a revocable Workspace. Check access on each tool call. There is no shell, no access to the whole device and no Apple Notes API.
 
 ### 3.2 The first Turn
 
 1. Tap **New Timeline**. The sheet has a title, the Executor, and "Files: Trip notes (a new folder in this app)". **Add Folder from Files…** adds a folder you pick. Tap **Create**.
-2. The bar reads "Held on iPhone · OpenAI API". No other machine or broker is needed.
+2. The bar reads “Held on iPhone · OpenAI API · Text goes to OpenAI”. The API needs internet access. Neither option requires a broker. Apple on-device works offline when available.
 3. Type "Make a packing list from my notes" and tap **Send**. The iPhone stores the Timeline and the message first, then calls the Executor inside the app.
 4. If the Executor wants to save a file, an approval card appears.
 5. The answer appears. Each tool use and piece of the answer is stored as it arrives. While it works, a line says "Keep Yakamoz open until this is done."
@@ -194,7 +213,8 @@ files you add. They have no shell.
 | No internet, OpenAI API | "Can't reach OpenAI. Your message is still here." | **Change Executor…** |
 | Key refused | "OpenAI refused the key. Your message is still here." | **Open Settings** |
 | On-device conversation too long | "This conversation is too long for Apple on-device." | **Change Executor…**, **Fork…** |
-| App closed or locked during a Turn | "Interrupted when Yakamoz closed. What arrived is above." | **Send Again…** |
+| App closed or locked and the outcome is uncertain | “Result not known” | **Check Again** |
+| Interruption confirmed after reopening | “Interrupted when Yakamoz closed. What arrived is above.” | **Send Again…** |
 
 **Send Again…** puts the message in an empty composer, with the line "The first try may already have changed files." It does not send. If the composer already has text, the message is offered as **Copy Message** instead.
 
@@ -267,7 +287,7 @@ Each Timeline has a journaled reach. Its source enforces it.
 - On a Mac, a new Timeline starts as "My machines".
 - Timelines from before this design serve the fleet as today, and can't be exported until the person chooses a reach. An unknown reach forbids export.
 - Widening the reach always needs the person's consent.
-- On a Mac, Yakamoz shows only the title of a `this Node` Timeline, because it is a network client there.
+- Keep a `this Node` Timeline entirely off the Gnostic network, including its title and identifier. A Mac network client cannot list it. Sharing requires an explicit choice at the source. Model destination is a separate decision (§4.6).
 
 ### 4.5 What the network can see
 
@@ -278,6 +298,7 @@ Rights are authenticated apart from the routing identity, which is not a credent
 ### 4.6 What a machine declares
 
 - The operator declares the Node's name, its tier, and for each Executor where the model's text goes. An Executor also states its billing basis and availability.
+- Group machines by the declared tier **Mobile**, **Workstation** or **Server**. Use **Unspecified** if absent. A tier grants no rights and promises no uptime.
 - If the destination is not known, the screen says "It is not known where this Executor sends text." An unknown destination fails any rule about where text may go.
 - Each Node advertises the operations and sizes that it supports. Clients resolve these after discovery and disable what is missing.
 
@@ -333,11 +354,19 @@ If this Mac also has an Executor, **Change Executor…** lists it first: "Codex 
 
 Each Timeline has its own conversation with the Executor. Nothing is mixed. They share its account and its machine. The operator sets how many Turns may run at once, and the Executor's Node enforces that number over all Timelines.
 
-There is no queue: "Refused · Codex on Studio is busy with 3 of 3 Turns: Frame plan, Trace, and 1 private Timeline. Nothing was queued. Your message is still here." **Try Again**, **Change Executor…**. A Timeline that the viewer may not see is only counted.
+There is no queue. Show “Refused · Codex on Studio is busy. Nothing was queued.
+Your message is still here.” Offer **Try Again** and **Change Executor…**.
+Only include counts when authorized, and names when authorized separately.
+Hide local-only Timelines from network results.
 
 ### 5.5 Several Timelines, one Workspace
 
-Any number may read. When a second Timeline wants to write:
+Any number may read. The examples below assume permission to see the
+other Timeline. Check that permission separately for the person and each
+Executor before transmitting a title, Turn number or activity. Otherwise
+show “Busy” and report only the effect on the requested write.
+
+When a second Timeline wants to write, offer these choices.
 
 ```text
 "Frame plan" also writes to gnostic (Studio)
@@ -466,7 +495,7 @@ After **Cancel Move**, the iPhone continues, and the Mac discards its copy at th
 A hold is computed from missing parts. Every attached Workspace counts as needed until it returns, or the person replaces or detaches it.
 
 - **Lost contact.** On silence, the holder probes the required services and holds on failure. MQTT needs about 45 seconds to notice a lost iPhone (keepalive 30 seconds). Until then a running Turn says "No news from iPhone for 20 s".
-- **Goodbye.** When the iPhone app is closed or locked, its Node stops admitting Turns and sends `node.leaving`, which lists the Turns that still run. It asks iOS for background time to finish them ("Finishing Turn 15…"). iOS often gives about 30 seconds and promises nothing, so the goodbye is best effort.
+- **Goodbye.** On lock or close, the phone stops admitting Turns and tries to send `node.leaving`. Include only running Turns visible to everyone who can read the notice. Omit local-only work and private totals. Finishing a Turn and sending the notice both depend on available background time.
   - Without a running Turn, the hold shows at once.
   - With a running Turn, the Mac shows "iPhone is closing. Finishing Turn 15…". **Send** is off and there is no **Mend…** yet. If the answer arrives, it is stored, and then the hold shows. If contact ends first, the hold shows with the result not known.
   - A late goodbye is ignored after a reconnect.
@@ -523,6 +552,7 @@ Turn 15's message is not put back by itself. The Turn has **Copy Message**. Noth
 
 Mend, **Change Executor…**, **Attach** and **Detach** use `timeline.change`:
 
+- The holder previews the edits without reserving a slot. On confirmation it rechecks the expected state, destination, history grant and warnings. If the reviewed facts changed, ask the person to review the new preview.
 - It waits until unsettled attempts are resolved. Otherwise the person can close an unknown attempt after the warning above.
 - One atomic journal record, checked against the expected head and Span, holds the closure, the retired rights, the new composition and the next generation.
 - A replacement Executor gets a fresh Span and Session. It reads history only with a separate grant (section 8.1). Losing an Executor never gives another one its Session.
@@ -547,14 +577,16 @@ Holder unavailable. Last seen at Turn 12.
 
 | You had | What happens |
 |---|---|
-| Waited; Turn 15 finished | The answer appears: "Finished at 14:03 on iPhone." The hold ends |
-| Waited; Turn 15 was cut off | "Turn 15 was interrupted on iPhone." The hold ends. **Send Again…** as in section 3.2 |
-| Waited; the app was restarted | The hold ends. "OpenAI API on iPhone has a new conversation. It can read the earlier Turns, but doesn't remember them." |
-| Mended | The iPhone learns that it was replaced and stops. If it had a result, Turn 15 gets the note "Late result from iPhone, not used" with **View** and **Quote**. **Change Executor…** lists it again |
-| Forked | The original's hold ends. The fork goes on. **Bring Back to "Trip notes"…** is available |
-| Never taken over | The iPhone still holds it, and it goes on there |
+| Waited and Turn 15 finished | Show “Finished at 14:03 on iPhone.” |
+| Waited and interruption was confirmed | Show “Turn 15 was interrupted on iPhone.” Offer **Send Again…** as in §3.2. |
+| Waited and the app restarted | Resume a proven matching conversation. If used context was lost, explain the loss and ask before starting fresh. Keep ambiguous work on hold. Earlier Turns require a separate history grant. |
+| Mended | The iPhone receives the revocation before reuse. A late result stays on Turn 15 as “Late result from iPhone, not used” with **View** and **Quote**. The old process may still act. |
+| Forked | The fork continues independently. **Bring Back to "Trip notes"…** becomes available when the original can accept it. |
+| Never taken over | The iPhone still holds it. |
 
-Nothing is sent when a hold ends. Your draft is still there.
+Before clearing a hold, verify the Session, required parts and outstanding
+operations. Reconcile uncertain writes separately before allowing conflicting
+work. Nothing is sent when a hold ends. Your draft is still there.
 
 While it is away, the iPhone shows for a Timeline that the Mac took over: "Held by MacBook, which can't be reached. You can read Turns 1 to 14." **Fork from Copy…** is there only if a copy was placed on this iPhone before.
 
@@ -593,7 +625,9 @@ While the holder is away, only such a copy, on a reachable machine and authorize
 
 ### 8.4 Handover to a new Timeline
 
-Where take over is not available, **Continue in a New Timeline…** makes a successor on the other machine:
+When both machines support handover and take over is unavailable,
+**Continue in a New Timeline…** creates a successor on the other machine.
+When neither operation is available, offer only an independent new Timeline (§2.1).
 
 1. The person reviews a note. It must stand alone, because the successor remembers nothing.
 2. With the source idle, the source journals *handing over* and refuses new Turns.
@@ -783,7 +817,7 @@ Paths are in the Gnostic repository, under `Sources/` unless they start with ano
 | Holder transfer | 6.2 | None. A local UUID match demands the local caller (`GnosticCore/Runtime/NodeRuntime.swift:455-477`) |
 | Start and local work without a broker; live joining and leaving; key enrollment | 3, 4.2 | Start waits for the broker (`GnosticCore/Runtime/NodeRuntimeHost.swift:129-146`) |
 | Foreground iOS Node and in-process Executor adapter: Session, prompt, updates, tool decisions, cancellation | 3 | Starts programs (`GnosticACPRuntime/ACPAscendantBackend.swift:1029-1055`), which iOS does not have |
-| `node.leaving` with the running Turns | 7.1 | None |
+| `node.leaving` with authorized running Turns | 7.1 | None |
 | One Node on an MQTT and a Zenoh network | 4.3 | One transport in the manifest (`GnosticCore/Manifest/NodeManifest.swift:51`) |
 | Remote Executor: bind, start, updates, status, cancel; enforced Turn limit | 5.1, 11.2 | Same provider required (`GnosticClient/GnosticTurnClient.swift:19-29`); shared transport slots (`GnosticCore/Compatibility/AxolotyCompatibility.swift:645-659`) |
 | Turn submission that returns a receipt at once | 11.2 | Call stays open |
@@ -827,32 +861,33 @@ Each step gates the next. Sections 4 to 7 are proven first with a laptop in the 
 
 ## 14. Open gaps
 
+Decided items retain their numbers for links from the implementation tickets.
+
 **Screens**
 
 1. Pairing on a Mac that uses only Zenoh and has no MQTT broker: two messages apply, and they have no order.
-2. The short bar on a Mac ("All on Studio") does not show that Codex sends text to OpenAI.
+2. **Decided.** Show external and unknown destinations even in the short bar (§2.1).
 3. A file locked for a Timeline that went silent has no unlock button.
 4. "Tell me when iPhone is back" has no alert priority.
 
 **Sources that disagree**
 
-5. *Restarted iPhone app.* The screen in section 7.5 ends the hold by itself with a new conversation. The protocol draft says that a lost Session "requires an explicit fresh start".
+5. **Decided.** Require an explicit fresh start after losing conversation context (§7.5).
 6. *Bring back.* One source puts a quote in the composer, the other opens an editable synthesis draft.
-7. *iPhone files.* One source calls them the Executor's Folder, the others a Workspace. The word decides if the tool route in section 11.4 applies.
-8. *Local-only Timelines.* The network shows the title of a `this Node` Timeline, but the iPhone promises that Timelines stay there until shared. It is not settled if other machines see the title.
+7. **Decided.** Use an app-owned starting Folder and checked Workspaces for picked files (§3.1).
+8. **Decided.** Local-only Timelines are invisible over the network (§4.4). Use “Busy” unless aggregate counts are authorized (§5.4).
 9. *Fallback on older Nodes.* **Continue in a New Timeline…** uses the handover in section 8.4, which needs new Gnostic records too. A Node that is too old for both can offer only an independent new Timeline.
 10. *Two wordings for one message.* This document uses the first:
     - "Every machine on this network can read what is sent here." / "Other machines on this namespace can read transmitted text". The Errand sheet also says "namespace".
     - "MacBook is using this iPhone. Keep Yakamoz open." / "MacBook is using OpenAI API on this iPhone. Keep Yakamoz open."
-    - "busy with 3 of 3 Turns: Frame plan, Trace, and 1 private Timeline" / "busy (4 of 4: Plan, Audit, Docs, Bench)"
     - "These Executors can chat and use files you add." / "Built-in Executors can chat and use folders you pick."
 
-**Not decided**
+**Scheduling and platform decisions**
 
 11. These approved items have no build step: fork, placed copies and bring back; handover; reach; operator declarations; file read sizes and standing read permission; the concurrent gateway, completeness mark and longer waits; wake Turns; `ArtifactRef`; the two-network Node; several Zenoh endpoints; and supervision of `gnostic serve`, which take over on a Mac needs.
 12. Take over needs signed manifests and enrolled machines in step 3, but the only described enrollment is iPhone pairing (step 4) and chat pairing (step 8).
-13. The tiers have no names yet.
-14. An iPhone app that contains a Node goes beyond [ADR 0004](../adr/0004-yakamoz-is-a-gnostic-client.md), which makes Yakamoz strictly a consumer. The ADR needs an update.
+13. **Decided.** Mobile, Workstation and Server, with Unspecified when missing (§4.6).
+14. **Decided.** [ADR 0006](../adr/0006-timeline-hosting-by-platform.md) permits foreground hosting only on iPhone, subject to a supported Gnostic release. The Mac remains a client.
 
 **Questions for the owner**
 

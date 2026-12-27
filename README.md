@@ -2,11 +2,16 @@
 
 A native macOS client for [Gnostic](https://github.com/phynics/Gnostic) networks. Yakamoz finds
 the Nodes on a Gnostic network, shows their Timelines, and runs Turns on them: with streamed answers,
-history, permission requests, and cancellation. It hosts nothing
-([ADR 0004](docs/adr/0004-yakamoz-is-a-gnostic-client.md)).
+history, permission requests, and cancellation. The app stays a client
+([ADR 0004](docs/adr/0004-yakamoz-is-a-gnostic-client.md)). It can supervise a separate Gnostic
+installation on this Mac.
 
 Yakamoz is a dev app, not a shipping product. Work is tracked as
 [GitHub issues](https://github.com/phynics/Yakamoz/issues).
+[ADR 0006](docs/adr/0006-timeline-hosting-by-platform.md) keeps the Mac service
+optional. A future iPhone target may host a foreground Node once Gnostic
+supports it. The [design decisions](docs/design/gnostic-contract-decisions.md)
+describe what still needs review and testing.
 
 ## Prerequisites
 

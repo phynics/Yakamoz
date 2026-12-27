@@ -65,7 +65,7 @@ The six principles from `interaction-paradigm.md` stay in force, extended with t
 multi-Timeline Zenoh operation:
 
 1. **Every setting has one home, next to its owner.** Transport and identity live in Settings
-   (`⌘,`). Timeline attachment lives in the Timeline toolbar. Nothing configurable lives in the
+   (`⌘,`). Attachment lives in the composition bar. Nothing configurable lives in the
    Inspector.
 2. **The Inspector is glass.** It observes Node, Runtime, Timeline, Workspace, and wire state. It
    never mutates configuration or hijacks focus when a Turn starts.
@@ -74,9 +74,8 @@ multi-Timeline Zenoh operation:
 4. **Use the platform.** Native split views, native window tabs, native inspector, native menus,
    standard macOS shortcuts, and system semantic colors that respect light, dark, and high
    contrast modes.
-5. **Use Gnostic's vocabulary.** Every label follows [CONTEXT.md](../../CONTEXT.md): Node,
-   Runtime, Timeline, Session, Project, Turn, Follow, Lost Turn, Refused Turn, Network workspace,
-   Inspector.
+5. **Use Gnostic's vocabulary.** Use [CONTEXT.md](../../CONTEXT.md) for the mapping from machine,
+   Executor and Folder to diagnostic and code terms.
 6. **Calm by default, loud only when blocked.** A running Turn is a quiet indicator; a pending
    permission request or a Lost/Refused Turn earns visual priority. A request waits only 120
    seconds, so it must also reach the user in another Timeline or another app (section 4.2).
@@ -84,7 +83,7 @@ multi-Timeline Zenoh operation:
    - *Layer 1 (Focus):* Transcript and composer, free of telemetry chrome.
    - *Layer 2 (Awareness):* Quiet sidebar activity badges, clean titlebar provenance, and an
      Attention page for approvals and faults of all Nodes.
-   - *Layer 3 (Glass):* Network page (Nodes with their Runtimes and Workspaces, Turn counters) and
+   - *Layer 3 (Glass):* Network page (Machines, Executors and Workspaces) and
      the Inspector (`⌘I`) with scoped events.
 8. **Transport-neutral shell, Zenoh-first UX.** Design connection setup, status, and diagnostics
    for router-assisted Zenoh first (`tcp/<host>:<port>`, namespace, no credentials), while
@@ -97,6 +96,13 @@ multi-Timeline Zenoh operation:
     in a notification.
 
 ## 3. Window anatomy and navigation model
+
+[Timeline composition](timeline-composition.md) §§1–2 and 7 govern the chat controls
+in this layout. The diagram below shows the original window. The composition bar
+replaces its Workspace toolbar item. [ADR 0006](../adr/0006-timeline-hosting-by-platform.md)
+describes the platform boundary. **Settings → Network** controls the client.
+**Settings → This Mac** can supervise a separate installation of Gnostic for the
+lifetime of the app. The two switches are independent.
 
 ```text
 ┌ Sidebar (240-320 pt) ─────┬ Timeline ───────────────────────── [✋ 1] [Workspaces ▾] [ⓘ] ┬ Inspector (⌘I) ───────┐
@@ -122,7 +128,7 @@ multi-Timeline Zenoh operation:
 
 **Open Beside** in the context menu of a Timeline opens a second pane ([#86](https://github.com/phynics/Yakamoz/issues/86)). A click in the
 sidebar always changes the first pane, and Open Beside always changes the second. Each pane has its
-title, Runtime, Workspaces menu, transcript and composer. The toolbar and the Inspector exist once
+title, composition bar, transcript and composer. The toolbar and the Inspector exist once
 in the window and act on the pane that the user used last. The same Timeline is never in both panes.
 A pane is at least 360 pt wide. More than two Timelines use macOS tabs or windows.
 
@@ -147,7 +153,8 @@ Network page ([#83](https://github.com/phynics/Yakamoz/issues/83)), because the 
    opens them on the Network page.
 
 A Timeline row has one symbol, two lines of text, and at most one thing at its end. Line 1 is the
-title. Line 2 is the Runtime, and with two or more Nodes also the first 8 characters of the Node ID.
+title. Line 2 names the holder. Show “On hold” instead of elapsed time when a required
+part is unavailable. Keep a pending approval visible when the holder can still answer.
 The first state that applies wins. "Seen" means that the Timeline is visible in the front window
 while Yakamoz is the active app.
 
@@ -225,7 +232,7 @@ for each Node. It loads when it opens and on Refresh, and does not poll.
 - A Runtime has **New Timeline…** and opens to its version, health, launch fingerprint and raw
   capabilities.
 - A Workspace opens to its access, status, URI, tools and the Timelines that have it. It cannot be
-  attached here. That has one home, the Workspaces menu of the Timeline, which also shows the tools.
+  attached here. That has one home, the composition bar of the Timeline, which also shows the tools.
 - A failed or quarantined Runtime, and cleanup failures above zero, are visible without a click.
 - A Node that does not answer says so, and the others still load.
 - Objects with another protocol major are listed with the reason.
@@ -237,11 +244,12 @@ and unmistakable state:
 
 1. **Titlebar and toolbar:**
    - Title: `<Timeline title>`.
-   - Subtitle: `<Runtime name>` (or `<Runtime name> · <start of the Node ID>` when 2+ Nodes exist;
-     never `"Network · "`).
+   - Place the holder, Executor, Folder and attached Workspaces below the title.
+     Each part has its own menu. Collapse the parts to the machine count in a
+     narrow pane. Keep an external or unknown model destination visible and
+     readable by VoiceOver, even when all parts are on one machine.
    - Toolbar items (left to right in trailing group):
      - **Requests** (raised hand and count, only while a request is pending).
-     - **Workspaces menu** (`Workspaces` or `N Workspaces`, showing current count and state).
      - **Inspector toggle** (`⌘I`).
 2. **Single calm notice strip (top of detail):**
    - Collapse availability, quarantine, and transient action errors into a single prioritized
@@ -271,7 +279,9 @@ and unmistakable state:
    - **Permission card (`NetworkPermissionView`):** Amber-tinted bordered card with
      `hand.raised.fill`. The complete title wraps, and **Deny** and **Allow** are below it, so that a
      narrow pane does not squeeze it. The two buttons differ also in a window that is not in front.
-     Section 4.2 has the texts and what stays after a decision.
+     Section 4.2 describes the legacy decision flow. For signed approvals (#124),
+     hide **Allow** on incomplete requests, require an enrolled person and show the
+     effect receipt separately from the decision. Keep approval out of shortcuts and alerts.
    - **Running footer:** Compact inline spinner + activity (`Working…`, `Stopping…`) + monospaced
      elapsed timer.
    - **Outcome & fault notices:** Clear icon + concise message + inline action button (`Try Again`,
@@ -289,8 +299,8 @@ and unmistakable state:
    - Quiet footer micro-hint inside or just below the container only when relevant:
      - Shows byte count (`58 KB / 64 KB`, turning red past limit) only once the draft exceeds
        80% of `maximumPromptBytes`.
-     - Shows `"Read-only"` / offline reason calmly inside the disabled composer instead of only a
-       hidden tooltip.
+     - During a hold keep drafting and scrolling available. Explain why Send is off.
+       Recheck the current Turn and required parts on return. Never send the draft automatically.
  
 ### 4.5 Runtimes and Workspaces
 
@@ -341,7 +351,7 @@ Yakamoz takes it from a Runtime with the same provider ID. Otherwise one Node wo
 
 | Surface | Keyboard | Copy | Context menu | What is kept | VoiceOver |
 |---|---|---|---|---|---|
-| Sidebar | `↑` `↓`, `↩` moves to the composer, `⌘F` filters. The composer does not take the focus from the arrow keys | Timeline ID | Open in New Window, Open Beside, Rename…, Copy Timeline ID, Close | Width, Group by Node | Title, Runtime and state in one label. The buttons in the header can be reached |
+| Sidebar | `↑` `↓`, `↩` moves to the composer, `⌘F` filters. The composer does not take the focus from the arrow keys | Timeline ID | Open in New Window, Open Beside, Rename…, Copy Timeline ID, Close | Width, Group by Node | Title, holder and state in one label. The buttons in the header can be reached |
 | Attention | Focus moves through the cards. Allow and Deny need the focus on the button and have no shortcut | Title of the request | Open | Nothing | A group for each kind, and the Timeline and Runtime for each request |
 | Network page | Focus moves through the blocks | Node ID, URI, fingerprint | Copy | Nothing | A heading for each Node |
 | Transcript | Page Up, Page Down, `⌘.` stops the Turn | Text selection, and a Copy button on code and tool output | Copy prompt, Copy answer | Place in the transcript while the app runs | "You" before a prompt, and the state of each step of a plan |

@@ -1,6 +1,23 @@
 # Yakamoz
 
 Yakamoz is a single-user macOS Gnostic client (ADR 0004).
+[ADR 0006](docs/adr/0006-timeline-hosting-by-platform.md) limits foreground
+hosting to a future iPhone target. Its starting Folder belongs to the app.
+Files picked by the person are checked Workspaces.
+
+## Timeline controls
+
+**This Mac** controls a separate Gnostic service. The service owns the local journals.
+Yakamoz can stop only the process it started.
+
+A **machine** is a Node. **Held by** names the machine that records history and
+accepts Turns. The **Executor** is a Runtime instance. Its **Folder** is the
+starting directory for the Project. A shell may reach other files. An attached
+**Workspace** provides tools and can live elsewhere. **On hold** means a
+required part is unavailable. History and drafting remain available.
+
+The terms below describe the pinned Mac client and its network in code
+and diagnostics. The future phone adapter has a separate hosting boundary.
 
 ## Language
 
@@ -18,8 +35,7 @@ _Avoid_: server, broker (the broker is transport, not a Node)
 
 **Runtime instance**:
 An ACP process supervised by a Node that executes a Timeline's Turns. It owns its model and
-provider selection. Yakamoz shows it as an attribute of a Gnostic Timeline. The UI and the
-code say "Runtime" (`NetworkRuntime`).
+provider selection. Yakamoz shows it as an attribute of a Gnostic Timeline. The composition bar calls it an Executor (`NetworkRuntime`).
 _Avoid_: operator, agent, Ascendant (Gnostic's name before 0.5)
 
 **Session**:
@@ -30,7 +46,7 @@ _Avoid_: conversation, thread
 **Project**:
 The working directory a Gnostic Timeline's Session runs in: a local directory or a scratch
 directory that Gnostic manages. It is not a Network workspace.
-_Avoid_: workspace, folder
+_Avoid_: workspace
 
 **Gnostic Timeline**:
 A remote conversation identity, owned by one Node and addressed by Gnostic operations.

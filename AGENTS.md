@@ -5,7 +5,10 @@ Yakamoz is a standalone repository. Product, feature, and architecture detail:
 
 Non-sandboxed, single-user macOS SwiftUI client for Gnostic networks (ADR 0004). The client
 (`YakamozNetwork`) finds Nodes, runs Turns on their Timelines, and stores no network content.
-There is no local chat (ADR 0005).
+There is no local chat (ADR 0005). [ADR 0006](docs/adr/0006-timeline-hosting-by-platform.md)
+keeps any Mac service in a separate process. Only an isolated iPhone target may host
+a foreground Node, subject to a supported Gnostic release. Existing import and
+storage rules still apply to the Mac.
 
 ## Build notes
 
