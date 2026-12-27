@@ -105,19 +105,22 @@ that you choose, in a scratch folder or in a project folder that the Node's oper
 the Node's answer is lost, the Timeline may exist all the same, and the sheet says so. The context
 menu of a Timeline renames it, or closes it in this app.
 
-**Turns.** A Turn belongs to its Node. It keeps running when you open another Timeline, quit, or
-lose the connection, and Yakamoz finds it again. You can type the next message while it runs, and
+**Turns.** A Turn belongs to its Node. A remote Turn can keep running when you change
+Timelines, quit or lose the connection. Yakamoz looks for it again. You can type the next message while it runs, and
 send it afterwards. A draft stays with its Timeline until you close the Timeline or quit. **Stop**
 asks the Node to cancel it. When the Runtime asks for permission, answer it in the transcript. When
 a lost connection swallows the answer, Yakamoz offers the request again. If a message was refused
-for a reason that can pass, such as a busy Timeline, **Try Again** sends the same Turn; if Yakamoz
-lost sight of a Turn, **Check Again** looks for it. Neither can run the work twice.
+for a temporary reason such as a busy Timeline, **Try Again** submits it again. If the reply
+gets lost, **Check Again** reads updates and history without submitting another prompt.
 
 **Images.** An image in an answer is shown as a link, and Yakamoz loads nothing until you open it. A
 remote Runtime could otherwise make this Mac send data to any server.
 
-**Workspaces.** The Workspaces menu of a Timeline attaches a Network workspace, or detaches it. The
-Runtime can then use its tools during Turns on this Timeline.
+**Timeline bar.** Open a part below the title to see the holder, Executor, starting Folder
+and attached Workspaces. The current protocol can omit the Folder and model destination.
+Use **+** to attach a Workspace or its menu to detach it. A Folder does not confine a shell.
+When a required part is unavailable, the Timeline goes **On hold**. Read loaded history and
+keep typing. Send stays off until the required parts and the current Turn can be checked.
 
 **Network.** Open Network with ⌘0 to see connection details, Turn counts and problems on
 each Node. Expand a Runtime to inspect its capabilities or create a Timeline on it. Expand

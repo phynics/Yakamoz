@@ -62,6 +62,24 @@ struct SnapshotScene {
             for _ in 0..<100 where !session.hasIncompleteTimelineList { try? await Task.sleep(for: .milliseconds(10)) }
             return sidebar(session, transport: transport)
         },
+        SnapshotScene(name: "composition-mixed", size: CGSize(width: 1180, height: 460)) {
+            await composition(.mixed)
+        },
+        SnapshotScene(name: "composition-narrow", size: CGSize(width: 360, height: 480)) {
+            await composition(.mixed)
+        },
+        SnapshotScene(name: "composition-local-narrow", size: CGSize(width: 360, height: 480)) {
+            await composition(.local)
+        },
+        SnapshotScene(name: "hold-workspace", size: CGSize(width: 1020, height: 650)) {
+            await composition(.workspace)
+        },
+        SnapshotScene(name: "hold-holder", size: CGSize(width: 360, height: 500)) {
+            await composition(.holder)
+        },
+        SnapshotScene(name: "hold-executor", size: CGSize(width: 680, height: 450)) {
+            await composition(.executor)
+        },
         SnapshotScene(name: "composer-locked", size: CGSize(width: 560, height: 100)) {
             composer("", reason: "This Timeline is archived.")
         },
@@ -210,8 +228,46 @@ struct SnapshotScene {
     private static func composer(_ text: String, reason: String?) -> AnyView {
         AnyView(ComposerView(
             text: .constant(text), isSending: false, onSend: {}, onCancel: {},
-            isDisabled: reason != nil, disabledReason: reason, maximumPromptBytes: 100
+            isDisabled: reason != nil, allowsDraft: reason == nil, disabledReason: reason, maximumPromptBytes: 100
         ))
+    }
+
+    private enum CompositionScene { case local, mixed, workspace, holder, executor }
+
+    private static func composition(_ scene: CompositionScene) async -> AnyView {
+        let files = NetworkWorkspaceRef(
+            key: .init(objectID: sampleWorkspace.key.objectID, providerID: "Studio"),
+            uri: "file:///projects/notes", trustLevel: .readOnly,
+            status: scene == .workspace ? .missing : .active,
+            effectiveStatus: scene == .workspace ? .unavailable : .available,
+            toolNames: ["Read"], provenance: .init(providerID: "Studio"), compatibility: compatible
+        )
+        let timeline = NetworkTimelineRef(
+            key: timelineKey, title: "Review release notes", isArchived: false, isPrivate: false,
+            runtimeInstanceID: runtimeID, attachedWorkspaceIDs: scene == .mixed || scene == .workspace ? [files.key.objectID] : [],
+            provenance: .init(providerID: provider), compatibility: compatible
+        )
+        var catalog: [DiscoveredNetworkObject] = [.timeline(timeline)]
+        if scene != .executor { catalog.append(objects[0]) }
+        if scene == .mixed || scene == .workspace { catalog.append(.workspace(files)) }
+        let transport = FixtureNetworkTransport(
+            objects: catalog,
+            page: scene == .workspace ? running.page : .init(entries: [
+                entry("notes", .prompt("What changed since Tuesday?")),
+                entry("notes", .answer("The release notes now cover **approval reminders** and keyboard navigation.")),
+                entry("notes", .outcome(.completed))
+            ]), runningUpdates: scene == .workspace ? running.runningUpdates : []
+        )
+        let session = await Self.session(transport)
+        let model = NetworkTimelineModel(timelineID: timelineKey.objectID, transport: transport)
+        await loadFixture(transport, into: model)
+        model.draft = "Add a note about offline work."
+        if scene == .holder {
+            session.openSession(timelineKey)
+            await session.stop()
+        }
+        return AnyView(NetworkChatView(key: timelineKey, session: session, model: model, split: true)
+            .environment(\.networkWorkspaceController, NetworkWorkspaceController(transport: transport)))
     }
 
     private static func twoTimelines(sidebarWidth: CGFloat) async -> AnyView {

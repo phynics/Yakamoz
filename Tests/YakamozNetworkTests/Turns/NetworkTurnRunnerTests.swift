@@ -62,16 +62,36 @@ struct NetworkTurnRunnerTests {
         #expect(await turn.value == .finished)
     }
 
-    @Test func `sends the message again when nothing arrives`() async throws {
+    @Test func `silence before the first update only repeats observation`() async throws {
         let turn = follow(silence: .milliseconds(30))
-        try await eventually("the second run") { transport.runCount("turn") >= 2 }
-        transport.emit(.init(sequence: 1, text: .append("ok")), for: "turn")
-        try await eventually("the text") { last.state.text == "ok" }
-        let runs = transport.runCount("turn")
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(transport.runCount("turn") == runs)
-        transport.emit(.init(sequence: 2, outcome: .completed), for: "turn")
+        try await transport.wait(for: .run("turn", prompt: "hi"))
+        guard case .observationLost = await turn.value else { Issue.record("Unknown admission"); return }
+        #expect(transport.calls.count { $0 == .replay("turn", after: 0) } >= 2)
+        #expect(transport.runCount("turn") == 1)
+    }
+
+    @Test func cancellationWhileSubscribingPreventsDispatch() async {
+        let runner = NetworkTurnRunner(transport: transport)
+        let address = address
+        let task = Task {
+            await runner.follow(address, prompt: "first", stop: {
+                // Simulate losing the provider while waiting for the main actor.
+                withUnsafeCurrentTask { $0?.cancel() }
+                return .notRequested
+            }, onChange: { _ in })
+        }
+        #expect(await task.value == .detached)
+        #expect(transport.calls == [.observe("turn")])
+    }
+
+    @Test func lostSubscriptionBeforeFirstUpdateDoesNotResubmit() async throws {
+        let turn = follow()
+        try await transport.wait(for: .run("turn", prompt: "hi"))
+        transport.loseObservation(of: "turn")
+        try await transport.wait(for: .replay("turn", after: 0))
+        transport.emit(.init(sequence: 1, outcome: .completed), for: "turn")
         #expect(await turn.value == .finished)
+        #expect(transport.runCount("turn") == 1)
     }
 
     @Test func `reports a refused run and does not repeat it`() async {
@@ -90,6 +110,7 @@ struct NetworkTurnRunnerTests {
         try await transport.wait(for: .replay("turn", after: 1))
         transport.emit(.init(sequence: 3, outcome: .completed), for: "turn")
         #expect(await turn.value == .finished)
+        #expect(transport.runCount("turn") == 1)
         #expect(last.state.text == "ab")
         #expect(transport.calls.count { $0 == .observe("turn") } == 2)
     }
@@ -98,17 +119,18 @@ struct NetworkTurnRunnerTests {
         transport.runFailures = [NetworkCallError(reasonCode: "callTimedOut")]
         let turn = follow()
         // Replay is still empty, so only the error decides between a refusal and a new attach.
-        try await eventually("the second run") { transport.runCount("turn") == 2 }
+        try await eventually("read-only reattachment") { transport.calls.count { $0 == .replay("turn", after: 0) } == 2 }
+        #expect(transport.runCount("turn") == 1)
         transport.emit(.init(sequence: 1, outcome: .completed), for: "turn")
         #expect(await turn.value == .finished)
     }
 
     @Test func `a Timeline that is missing after a lost run is not a refusal`() async throws {
-        transport.runFailures = [NetworkCallError(reasonCode: "providerOffline"), NetworkCallError(reasonCode: "timelineUnavailable")]
-        let turn = follow()
-        try await eventually("the third run") { transport.runCount("turn") == 3 }
-        transport.emit(.init(sequence: 1, outcome: .completed), for: "turn")
-        #expect(await turn.value == .finished)
+        let unavailable = NetworkCallError(reasonCode: "timelineUnavailable")
+        transport.runFailures = [NetworkCallError(reasonCode: "providerOffline")]
+        transport.replayFailures = [unavailable, unavailable, unavailable]
+        #expect(await follow().value == .observationLost(unavailable))
+        #expect(transport.runCount("turn") == 1)
     }
 
     @Test func `a Timeline that is missing at the first run is a refusal`() async {
@@ -156,10 +178,11 @@ struct NetworkTurnRunnerTests {
 
     @Test func `gives up after the allowed attempts without progress`() async {
         let offline = NetworkCallError(reasonCode: "providerOffline")
-        transport.runFailures = [offline, offline, offline]
+        transport.runFailures = [offline]
         transport.replayFailures = [offline, offline, offline]
         #expect(await follow().value == .observationLost(offline))
-        #expect(transport.runCount("turn") == 3)
+        #expect(transport.calls.count { $0 == .observe("turn") } == 3)
+        #expect(transport.runCount("turn") == 1)
     }
 
     @Test func `cancelling the task detaches and does not cancel the Turn`() async throws {

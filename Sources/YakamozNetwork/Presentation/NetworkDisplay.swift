@@ -120,7 +120,7 @@ public enum NetworkChatAvailability: Equatable, Sendable {
         case .incompatible:
             return .blocked(reason: status.explanation ?? "This timeline is incompatible.")
         case .offline:
-            return .blocked(reason: "This Timeline is offline. You can send messages when its Node offers it again.")
+            return .blocked(reason: "Holder unavailable.")
         case .live, .degraded:
             break
         }
@@ -128,7 +128,7 @@ public enum NetworkChatAvailability: Equatable, Sendable {
             return .readOnly(reason: "This timeline is archived.")
         }
         guard hasRuntime else {
-            return .readOnly(reason: "The Runtime of this Timeline is not on the network, so it cannot run Turns.")
+            return .readOnly(reason: "This Timeline cannot run Turns without an Executor.")
         }
         return .ready
     }

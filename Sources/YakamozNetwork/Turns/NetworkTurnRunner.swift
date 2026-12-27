@@ -104,6 +104,9 @@ public struct NetworkTurnRunner: Sendable {
         // Subscribe first, so that no update is lost between replay and live.
         let updates = try await transport.turnUpdates(address)
         let isStopped = await stop() != .notRequested
+        // Cancellation can arrive during either await. A new unstructured
+        // run task would otherwise outlive the invalidated route.
+        try Task.checkCancellation()
         if isStopped, prompt != nil, !mayHaveStarted { return .refused(Self.stoppedBeforeStart) }
         let (signals, inbox) = AsyncStream<Signal>.makeStream(bufferingPolicy: .unbounded)
         let transport = transport
@@ -117,9 +120,14 @@ public struct NetworkTurnRunner: Sendable {
                 inbox.yield(.observationEnded(Self.callError(error)))
             }
         }
-        let startRun: @Sendable () -> Task<Void, Never> = {
-            Task {
-                guard let prompt else { return }
+        // Only a failed subscription before the first dispatch can retry the start.
+        // Neither an empty replay nor a timeout proves that the holder did no work.
+        let shouldRun = prompt != nil && !isStopped && !mayHaveStarted && state.cursor == 0
+        let run: Task<Void, Never>?
+        if shouldRun, let prompt {
+            mayHaveStarted = true
+            run = Task {
+                guard !Task.isCancelled else { return }
                 do {
                     try await transport.runTurn(address, prompt: prompt)
                     inbox.yield(.runEnded(nil))
@@ -127,11 +135,10 @@ public struct NetworkTurnRunner: Sendable {
                     if !Task.isCancelled { inbox.yield(.runEnded(Self.callError(error))) }
                 }
             }
+        } else {
+            run = nil
         }
-        var isRepeatedRun = mayHaveStarted
-        var isWaitingForStop = false
-        mayHaveStarted = true
-        var run = isStopped ? nil : startRun()
+        var emptyChecks = 0
         let clock = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: silence)
@@ -145,7 +152,7 @@ public struct NetworkTurnRunner: Sendable {
             inbox.finish()
         }
 
-        if prompt == nil || isStopped || state.cursor > 0 {
+        if !shouldRun {
             let replayStart = try await drainReplay(address, into: &state)
             await onChange(state)
             if state.isFinished { return .finished }
@@ -160,21 +167,13 @@ public struct NetworkTurnRunner: Sendable {
                 if state.hasGap { replayStart = try await drainReplay(address, into: &state) }
             case .silence:
                 replayStart = try await drainReplay(address, into: &state)
-                let stop = await stop()
-                if state.cursor == 0, prompt != nil, stop != .notRequested {
-                    // The Node knows no such Turn. One more silence gives a slow Node time to
-                    // admit it. Then it did not get the message, or it accepted the stop and
-                    // forgot the Turn, for example in a restart.
-                    if isWaitingForStop {
-                        return stop == .pending ? .refused(Self.stoppedBeforeStart) : .observationLost(Self.stopNotReported)
+                if state.cursor == 0, prompt != nil {
+                    // Allow a slow admission, then fall back to history. A missing
+                    // acknowledgment of Stop also leaves the result uncertain.
+                    emptyChecks += 1
+                    if emptyChecks >= 2 {
+                        return .observationLost(await stop() == .accepted ? Self.stopNotReported : Self.unconfirmed)
                     }
-                    isWaitingForStop = true
-                } else if state.cursor == 0 {
-                    // The network can lose the call, and the Node then never hears of the Turn.
-                    // The same call again starts the Turn or attaches to it.
-                    run?.cancel()
-                    isRepeatedRun = true
-                    run = startRun()
                 }
             case .observationEnded(nil), .runEnded(nil):
                 replayStart = try await drainReplay(address, into: &state)
@@ -184,7 +183,7 @@ public struct NetworkTurnRunner: Sendable {
                 // A failed Turn also fails `run`, so ask replay before calling it a refusal.
                 replayStart = try? await drainReplay(address, into: &state)
                 if state.isFinished { break }
-                if error.leavesOutcomeUnknown || (isRepeatedRun && error.isTargetMissing) { throw error }
+                if error.leavesOutcomeUnknown { throw error }
                 switch error.reasonCode {
                 // A Node that restarted during the Turn answers with these codes, and it has
                 // no terminal update.
@@ -216,6 +215,10 @@ public struct NetworkTurnRunner: Sendable {
 
     private static let stoppedBeforeStart = NetworkCallError(
         reasonCode: "stoppedBeforeStart", isRetryable: true, detail: "You stopped this message before the Node started it."
+    )
+
+    private static let unconfirmed = NetworkCallError(
+        reasonCode: "unconfirmed", detail: "The holder has not reported a result."
     )
 
     private static let stopNotReported = NetworkCallError(

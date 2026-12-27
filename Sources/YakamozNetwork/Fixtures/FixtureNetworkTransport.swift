@@ -67,7 +67,12 @@ public final class FixtureNetworkTransport: GnosticClientTransport, NetworkTurnT
     }
     public func renameTimeline(_: UUID, to _: String) async throws { throw refusal }
     public func workspaceAttachment(workspaceID _: UUID) async throws -> GnosticWorkspaceAttachment { .unavailable }
-    public func workspaceEffectiveStatus(workspaceID _: UUID) async throws -> GnosticWorkspaceEffective { .unavailable }
+    public func workspaceEffectiveStatus(workspaceID: UUID) async throws -> GnosticWorkspaceEffective {
+        for case let .workspace(workspace) in objects where workspace.key.objectID == workspaceID {
+            return workspace.isAvailable ? .available : .unavailable
+        }
+        return .unavailable
+    }
     public func attachWorkspace(workspaceID _: UUID, to _: UUID, approved _: Bool) async throws { throw refusal }
     public func detachWorkspace(workspaceID _: UUID, from _: UUID) async throws { throw refusal }
 

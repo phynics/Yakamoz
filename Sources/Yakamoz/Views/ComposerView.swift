@@ -17,6 +17,7 @@ struct ComposerView: View {
     var focusToken: Int = 0
     /// Disables sending, for example while the Timeline's Node is offline.
     var isDisabled: Bool = false
+    var allowsDraft = true
     /// Tooltip shown on the send button while `isDisabled` is `true`.
     var disabledReason: String?
 
@@ -55,14 +56,14 @@ struct ComposerView: View {
             }
             .buttonStyle(.plain)
             .disabled(isStopping || (!isSending && !canSend))
-            .help(isDisabled ? (disabledReason ?? "Sending is disabled.") : "")
+            .help(isSending ? (isStopping ? "Stopping…" : "Stop") : disabledReason ?? "Send")
             .accessibilityLabel(isSending ? "Stop" : "Send")
         }
         .padding(8)
     }
 
     private var field: some View {
-        TextField(disabledReason ?? "Message", text: $text, axis: .vertical)
+        TextField(isDisabled && allowsDraft ? "Write a draft" : disabledReason ?? "Message", text: $text, axis: .vertical)
             .textFieldStyle(.plain)
             .lineLimit(1 ... 8)
             .padding(8)
@@ -77,7 +78,8 @@ struct ComposerView: View {
             .onSubmit(submitFromReturn)
             .onKeyPress(keys: [.return, Self.keypadEnter], action: handleReturn)
             // A disabled field loses the focus, so a running Turn only blocks the sending.
-            .disabled(isDisabled)
+            .disabled(!allowsDraft)
+            .accessibilityHint(disabledReason ?? "")
             .accessibilityLabel("Message composer")
             .onAppear { isComposerFocused = focusToken > 0 }
             .onChange(of: isComposerFocused) { _, focused in if focused { onFocus() } }

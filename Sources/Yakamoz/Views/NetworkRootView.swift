@@ -146,7 +146,6 @@ struct NetworkRootView: View {
                 detail.frame(width: space.size.width, height: space.size.height)
             }
                 .navigationTitle(windowTitle)
-                .navigationSubtitle(inspected?.subtitle ?? "")
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
                 .onChange(of: [detailWidth, panes.second == nil ? 0 : 1, inspectorOpen ? 1 : 0]) {
                     guard panes.second != nil, detailWidth > 0, detailWidth < 721 else { return }
@@ -300,6 +299,7 @@ struct NetworkDetailView: View {
     @Binding var focusRequest: UUID?
     let previous: NetworkObjectKey?
     let attention: NetworkAttention
+    @Environment(\.networkWorkspaceController) private var workspaceController
 
     private var coverage: NetworkAttentionCoverage {
         guard session.state.isOnline else { return .unavailable }
@@ -317,6 +317,10 @@ struct NetworkDetailView: View {
         case .attention:
             NetworkAttentionView(page: attention, coverage: coverage, back: previous.map { key in
                 { openTimeline(session.currentKey(for: key)) }
+            }, canRetry: { item in
+                let index = NetworkCompositionCatalog(session.catalog, effective: workspaceController?.effectiveStatuses ?? [:])
+                return session.canEditTimeline(item.id) && !item.timeline.isArchived
+                    && session.composition(of: item.timeline, in: index).hold == nil
             }, open: openTimeline)
         case let .timeline(key):
             Group {
@@ -330,7 +334,12 @@ struct NetworkDetailView: View {
                 } else {
                     NetworkChatView(
                         key: key, session: session, model: timelines.model(for: key.objectID),
-                        pane: pane, split: split, activate: activate, focusRequest: $focusRequest, scroll: $scroll
+                        pane: pane, split: split, activate: activate,
+                        create: { dialogs.create() },
+                        show: { target in
+                            selection = target
+                        },
+                        focusRequest: $focusRequest, scroll: $scroll
                     )
                     // Preserve the draft when a restarted Node changes provider ID.
                     .id(key.objectID)
