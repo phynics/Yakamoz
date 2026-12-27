@@ -8,7 +8,6 @@ struct NetworkTimelineActivityTests {
     private let transport = ScriptedTurnTransport()
     private let store: NetworkTimelineStore
     private let content: NetworkSidebarContent
-    private let window = UUID()
 
     init() {
         store = NetworkTimelineStore(transport: transport)
@@ -51,8 +50,7 @@ struct NetworkTimelineActivityTests {
         #expect(state(.incompatible(protocolMajor: 5)) == .incompatible)
         transport.emit(.init(sequence: 2, permissions: [request("1", status: .unavailable)]), for: id)
         try await eventually("missed request") { state(limited) == .attention(.undecided) }
-        store.setVisibleTimeline(item.id.objectID, in: window)
-        store.setVisibleTimeline(nil, in: window)
+        store.markSeen(.decision("1"), turnID: id, in: store.model(for: item.id.objectID))
         #expect(state(limited) == .running)
         transport.emit(.init(sequence: 3, outcome: .completed), for: id)
         try await eventually("finished") { store.activity(for: item) == .finished }
@@ -88,17 +86,43 @@ struct NetworkTimelineActivityTests {
 
     @Test func `a Turn that ended while visible stays read and closing removes a mark`() async throws {
         let a = content.timelines[0], b = content.timelines[1]
-        store.setVisibleTimeline(a.id.objectID, in: window)
         let first = try await start(a), second = try await start(b)
         transport.emit(.init(sequence: 1, outcome: .completed), for: first)
         transport.emit(.init(sequence: 1, outcome: .completed), for: second)
         try await eventually("both finished") {
-            store.activity(for: a) == .quiet && store.activity(for: b) == .finished
+            store.activity(for: a) == .finished && store.activity(for: b) == .finished
         }
-        store.setVisibleTimeline(nil, in: window)
+        let model = store.model(for: a.id.objectID)
+        store.markSeen(.end, turnID: "older-position", in: model)
+        #expect(store.activity(for: a) == .finished)
+        store.markSeen(.end, turnID: first, in: model)
         #expect(store.activity(for: a) == .quiet)
         store.close(b.id.objectID)
         #expect(store.activity(for: b) == .quiet)
+    }
+
+    @Test func separateResultsOnOneTurnRequireSeparateSightings() async throws {
+        let item = content.timelines[0]
+        let model = store.model(for: item.id.objectID)
+        let id = try await start(item)
+        store.markSeen(.end, turnID: id, in: model) // a running Turn has no result yet
+        transport.emit(.init(sequence: 1, permissions: [request("first", status: .unavailable)]), for: id)
+        try await eventually("missed decision") { store.activity(for: item) == .attention(.undecided) }
+        store.markSeen(.decision("first"), turnID: id, in: model)
+        #expect(store.activity(for: item) == .running)
+        transport.emit(.init(sequence: 2, permissions: [request("second", status: .connectionLost)]), for: id)
+        try await eventually("second decision") { store.activity(for: item) == .attention(.undecided) }
+        transport.emit(.init(sequence: 3, outcome: .failed(reasonCode: nil, message: nil)), for: id)
+        try await eventually("offscreen failure") { store.activity(for: item) == .attention(.failed) }
+        store.markSeen(.end, turnID: id, in: model)
+        #expect(store.activity(for: item) == .attention(.undecided))
+        store.markSeen(.decision("second"), turnID: id, in: model)
+        #expect(store.activity(for: item) == .quiet)
+        let generation = store.networkGeneration
+        store.reset()
+        #expect(store.networkGeneration != generation)
+        store.markSeen(.end, turnID: id, in: model)
+        #expect(!store.canRestore(.turn(id), in: item.id.objectID))
     }
 
     @Test func `an old Turn from history has no unread mark`() async {
@@ -130,7 +154,7 @@ struct NetworkTimelineActivityTests {
         transport.runFailures = [.init(reasonCode: "timelineBusy", isRetryable: true)]
         let id = try await start(item)
         try await eventually("refusal") { store.activity(for: item) == .attention(.refused) }
-        store.setVisibleTimeline(item.id.objectID, in: window)
+        store.markSeen(.end, turnID: id, in: store.model(for: item.id.objectID))
         #expect(store.activity(for: item) == .attention(.refused))
         store.model(for: item.id.objectID).retry(id)
         #expect(store.activity(for: item) == .running)
@@ -164,7 +188,7 @@ struct NetworkTimelineActivityTests {
         #expect(store.model(for: items[0].id.objectID).isAnswerSent(permission, in: a))
         #expect(store.attention(in: content).approvals.map(\.isAnswerSent) == [true, false, false])
         #expect(store.activity(for: items[0]) == .waiting(answerSent: false))
-        store.setVisibleTimeline(items[2].id.objectID, in: window)
+        store.markSeen(.end, turnID: c, in: store.model(for: items[2].id.objectID))
         #expect(store.attention(in: content).issues.isEmpty)
     }
 

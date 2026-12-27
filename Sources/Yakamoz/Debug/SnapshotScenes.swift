@@ -100,6 +100,12 @@ struct SnapshotScene {
             let transport = FixtureNetworkTransport(objects: objects, page: running.page, runningUpdates: updates)
             return await chat(transport)
         },
+        SnapshotScene(name: "reader-pinned", size: CGSize(width: 520, height: 580)) {
+            await reader(.turn("request"))
+        },
+        SnapshotScene(name: "reader-latest", size: CGSize(width: 520, height: 580)) {
+            await reader(.latest)
+        },
         SnapshotScene(name: "chat-running", size: CGSize(width: 720, height: 800)) { await chat(running) },
         SnapshotScene(name: "chat-wide", size: CGSize(width: 1400, height: 860)) {
             let view = await chat(detailed)
@@ -216,6 +222,9 @@ struct SnapshotScene {
         },
         SnapshotScene(name: "inspector-status", size: CGSize(width: 360, height: 640)) { await inspector(.status) },
         SnapshotScene(name: "inspector-events", size: CGSize(width: 360, height: 640)) { await inspector(.events) },
+        SnapshotScene(name: "inspector-network-events", size: CGSize(width: 360, height: 640)) {
+            await inspector(.events, network: true)
+        },
     ]
 
     // MARK: - Fixtures
@@ -314,6 +323,7 @@ struct SnapshotScene {
         let second = NetworkTimelineModel(timelineID: key.objectID, transport: right)
         await loadFixture(left, into: first)
         await loadFixture(right, into: second)
+        first.draft = "Check the linker flags too."
         second.draft = "Add a note about approvals."
         return AnyView(HStack(spacing: 0) {
             if sidebarWidth > 0 {
@@ -334,7 +344,7 @@ struct SnapshotScene {
         }.environment(\.networkWorkspaceController, NetworkWorkspaceController(transport: left)))
     }
 
-    private static func inspector(_ tab: InspectorTab) async -> AnyView {
+    private static func inspector(_ tab: InspectorTab, network: Bool = false) async -> AnyView {
         let session = await Self.session(running)
         let log = NetworkWireLog()
         log.scope = .timeline(timelineKey.objectID)
@@ -342,9 +352,15 @@ struct SnapshotScene {
             log.append(.init(kind: "channel", sourceID: provider, channelID: "me.atkn.gnostic.turn.update",
                              payload: "{\"privateData\":{\"timelineID\":\"\(timelineKey.objectID)\",\"sequence\":\(n)}}"))
         }
+        log.append(.init(kind: "advertise", sourceID: provider, objectType: "me.atkn.gnostic.RuntimeInstance", payload: "{}"))
         log.isPaused = true
-        return AnyView(NetworkInspectorView(timeline: NetworkSidebarContent(catalog: session.catalog).timelines.first,
-                                             session: session, transport: running, log: log, tab: .constant(tab), selection: 5))
+        let timeline = network ? nil : NetworkSidebarContent(catalog: session.catalog).timelines.first
+        return AnyView(NetworkInspectorView(timeline: timeline, session: session, transport: running,
+                                           log: log, tab: .constant(tab), selection: 5)
+            .onAppear {
+                // Leaving a Timeline widens the scope after the page changes (#135).
+                if network { log.scope = .everything }
+            })
     }
 
     private static func network(
@@ -586,6 +602,26 @@ struct SnapshotScene {
             try? await Task.sleep(for: .milliseconds(10))
         }
         preconditionFailure("Incomplete snapshot replay")
+    }
+
+    private static func reader(_ position: NetworkPanes.Position) async -> AnyView {
+        let turns = [
+            ("request", "What happens if the reply gets lost?", "Look up the original request before retrying. The holder may have accepted it already."),
+            ("offline", "What if the laptop goes offline?", "Leave the draft in place and keep the transcript readable. Check again when the laptop returns."),
+            ("check", "How do we test this?", "Drop the first reply, reconnect and query the same operation. Count how many times it actually ran."),
+            ("receipt", "What does the holder keep?", "A receipt for the original operation. Ask for it again with the same request ID."),
+            ("another", "What if someone sends a different request?", "Give it a new identity. Reusing the old one with different text must fail."),
+            ("move", "Can I check from my other window?", "Yes. Both windows can read the same result and keep their own place."),
+            ("result", "Did the second attempt repeat the work?", "No. The holder returned the original result. It ran once.")
+        ]
+        let transport = FixtureNetworkTransport(objects: objects, page: .init(entries: turns.flatMap { id, prompt, answer in
+            [entry(id, .prompt(prompt)), entry(id, .answer(answer)), entry(id, .outcome(.completed))]
+        }))
+        let model = NetworkTimelineModel(timelineID: timelineKey.objectID, transport: transport)
+        await loadFixture(transport, into: model)
+        model.draft = "Try it with two windows."
+        return AnyView(NetworkChatView(key: timelineKey, session: await Self.session(transport),
+                                       model: model, reading: .constant(position)))
     }
 
     private static func chat(_ transport: FixtureNetworkTransport, answerSent: Bool = false) async -> AnyView {

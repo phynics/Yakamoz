@@ -9,8 +9,6 @@ struct NetworkRootView: View {
     let groupedByNode: Bool
 
     var initialTimeline: NetworkObjectKey?
-    @Environment(\.appearsActive) private var active
-    @Environment(\.scenePhase) private var phase
     @Environment(\.networkInspection) private var inspection
     @SceneStorage("networkInspector.isOpen") private var inspectorOpen = false
     @SceneStorage("networkInspector.tab") private var inspectorTab: InspectorTab = .status
@@ -18,22 +16,19 @@ struct NetworkRootView: View {
     @State private var restoration = NetworkRestoration()
     @State private var initialized = false
     @State private var quickOpen = false
+    @State private var pendingBeside: NetworkObjectKey?
     @State private var recent: [UUID] = []
     @State private var log = NetworkWireLog()
     @State private var reports = NetworkNodeReports()
-    @State private var windowID = UUID()
-    @State private var secondVisibilityID = UUID()
     @State private var panes = NetworkPanes()
-    @State private var secondScroll = ScrollPosition(idType: String.self)
+    @State private var navigationProblem: NetworkPanes.Move?
     @State private var secondFocus: UUID?
     @State private var detailWidth: CGFloat = 0
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var filterRequest: UUID?
     @State private var holderTarget: NetworkObjectKey?
     @State private var revealRequest = 0
-    @State private var previous: NetworkObjectKey?
     @State private var focusRequest: UUID?
-    @State private var scroll = ScrollPosition(idType: String.self)
 
     private var selectedTimeline: NetworkObjectKey? { panes.activeTimeline }
 
@@ -62,6 +57,46 @@ struct NetworkRootView: View {
         restoration.cancel()
         panes.openBeside(session.currentKey(for: key))
         if panes.active == .second { secondFocus = UUID() }
+    }
+
+    private func resolve(_ page: NetworkSidebarSelection, _ position: NetworkPanes.Position) -> NetworkSidebarSelection? {
+        switch page {
+        case .attention, .network:
+            return page
+        case let .runtime(key):
+            return session.catalog.runtimes[key] == nil ? nil : page
+        case let .workspace(key):
+            return session.catalog.workspaces[key] == nil ? nil : page
+        case let .timeline(key):
+            let current = session.currentKey(for: key)
+            guard !session.ambiguousTimelineIDs.contains(key.objectID),
+                  case .timeline? = session.object(for: current),
+                  timelines.canRestore(position, in: key.objectID) else { return nil }
+            return .timeline(current)
+        }
+    }
+
+    private func navigate(_ direction: NetworkPanes.Direction) {
+        let result = panes.move(direction, resolving: resolve)
+        guard result == .moved else { navigationProblem = result; return }
+        restoration.cancel()
+        holderTarget = nil
+        revealRequest += 1
+    }
+
+    private var returnFromAttention: (() -> Void)? {
+        guard panes.canReturnFromAttention else { return nil }
+        return {
+            panes.activate(.first)
+            navigate(.back)
+        }
+    }
+
+    private func reading(_ page: NetworkSidebarSelection, in pane: NetworkPanes.Pane) -> Binding<NetworkPanes.Position> {
+        Binding(get: { panes.position(in: pane) }, set: { position in
+            guard case let .timeline(key) = page else { return }
+            panes.setPosition(position, in: pane, for: key.objectID)
+        })
     }
 
     private func restoreIfReady() {
@@ -117,9 +152,9 @@ struct NetworkRootView: View {
         NetworkDetailView(
             network: network, session: session, timelines: timelines, reports: reports, dialogs: dialogs,
             selection: selection, pane: pane, split: panes.second != nil, activate: { panes.activate(pane) },
-            scroll: pane == .first ? $scroll : $secondScroll,
+            reading: reading(network, in: pane),
             focusRequest: pane == .first ? $focusRequest : $secondFocus,
-            previous: previous, attention: attention, holderTarget: $holderTarget,
+            back: returnFromAttention, attention: attention, holderTarget: $holderTarget,
             revealRequest: revealRequest, follow: follow
         )
     }
@@ -144,9 +179,9 @@ struct NetworkRootView: View {
         }
     }
 
-    var body: some View {
+    private var splitView: some View {
         let page = attention
-        NavigationSplitView(columnVisibility: $columns) {
+        return NavigationSplitView(columnVisibility: $columns) {
             NetworkSidebar(session: session, timelines: timelines, dialogs: dialogs, reports: reports, groupedByNode: groupedByNode,
                            selection: selection, filterRequest: $filterRequest, openBeside: openBeside) {
                 panes.activate(.first)
@@ -168,6 +203,14 @@ struct NetworkRootView: View {
                     else { columns = .detailOnly }
                 }
             .toolbar {
+                ToolbarItemGroup(placement: .navigation) {
+                    Button("Back", systemImage: "chevron.backward") { navigate(.back) }
+                        .help("Back in Active Pane (⌘[)")
+                        .disabled(!panes.canMove(.back))
+                    Button("Forward", systemImage: "chevron.forward") { navigate(.forward) }
+                        .help("Forward in Active Pane (⌘])")
+                        .disabled(!panes.canMove(.forward))
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button("Inspector", systemImage: "sidebar.trailing") { inspect(nil) }
                         .help("Toggle Inspector (⌘I)")
@@ -183,14 +226,45 @@ struct NetworkRootView: View {
                 }
             }
         }
+    }
+
+    private func command(_ direction: NetworkPanes.Direction) -> (@MainActor () -> Void)? {
+        guard panes.canMove(direction) else { return nil }
+        return { navigate(direction) }
+    }
+
+    private var window: some View {
+        splitView
+        .environment(timelines)
+        .alert("Already Open in the Other Pane", isPresented: Binding(
+            get: { navigationProblem == .otherPane }, set: { if !$0 { navigationProblem = nil } }
+        )) {
+            Button("Show in Other Pane") { panes.activate(panes.active == .first ? .second : .first) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Switch to that pane and keep its reading position. Your navigation history will stay in place.")
+        }
+        .alert("Reading Position Unavailable", isPresented: Binding(
+            get: { navigationProblem == .unavailable }, set: { if !$0 { navigationProblem = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("This destination or Turn is no longer available. Try again when it returns, or open a Timeline from the sidebar.")
+        }
         .background {
             NetworkTimelineDialogsView(
                 dialogs: dialogs, session: session, actions: actions, onOpen: { select(.timeline($0)); focusRequest = UUID() }
             )
         }
-        .sheet(isPresented: $quickOpen) {
+        .sheet(isPresented: $quickOpen, onDismiss: {
+            // Wait for the sheet to restore the old first responder before focusing the new pane.
+            if let key = pendingBeside {
+                pendingBeside = nil
+                openBeside(key)
+            }
+        }) {
             QuickOpenView(session: session, timelines: timelines, recent: recent, primary: panes.primaryTimeline) { item, beside in
-                if beside, case let .timeline(key) = item { openBeside(key) }
+                if beside, case let .timeline(key) = item { pendingBeside = key }
                 else { follow(item) }
             }
         }
@@ -217,15 +291,25 @@ struct NetworkRootView: View {
         }
         .background(ApprovalWindowLink(selection: Binding(get: { panes.first }, set: notifySelection),
                                        secondID: panes.second?.objectID))
-        .focusedSceneValue(\.windowCommands, WindowCommands(
+    }
+
+    private var commands: WindowCommands {
+        WindowCommands(
             dialogs: dialogs, selectedTimeline: selectedTimeline,
-            showQuickOpen: { quickOpen = true }, toggleSecond: toggleSecond, inspect: inspect, showNetwork: { select(.network) },
+            showQuickOpen: { quickOpen = true },
+            back: command(.back),
+            forward: command(.forward),
+            toggleSecond: toggleSecond, inspect: inspect, showNetwork: { select(.network) },
             reports: reports, showAttention: { select(.attention) },
             filterTimelines: {
                 columns = .all
                 filterRequest = UUID()
             }
-        ))
+        )
+    }
+
+    var body: some View {
+        window.focusedSceneValue(\.windowCommands, commands)
         .onAppear {
             guard !initialized else { return }
             initialized = true
@@ -238,37 +322,28 @@ struct NetworkRootView: View {
         }
         .onChange(of: restoration.isWaiting ? session.catalog : nil) { restoreIfReady() }
         .onChange(of: session.hasCompletedDiscovery) { restoreIfReady() }
-        .onChange(of: panes) {
+        .onChange(of: NetworkWindowState(panes)) {
             if initialized && !restoration.isWaiting {
                 savedDestination = try? JSONEncoder().encode(NetworkWindowState(panes))
             }
         }
-        .onChange(of: panes.first) { old, new in
-            if new == .attention, case let .timeline(key) = old { previous = key }
-            if case let .timeline(key) = new, old != .attention || previous?.objectID != key.objectID {
-                if old?.key?.objectID != key.objectID { scroll = ScrollPosition(idType: String.self) }
-            }
-            if new != .attention { previous = nil }
+        .onChange(of: session.ambiguousTimelineIDs) { _, ids in
+            panes.discardHistory(for: ids)
         }
-        .onChange(of: panes.second) { old, new in
-            if old?.objectID != new?.objectID { secondScroll = ScrollPosition(idType: String.self) }
+        .onChange(of: timelines.networkGeneration) {
+            restoration.cancel()
+            panes = NetworkPanes()
+            savedDestination = nil
+            pendingBeside = nil
+            holderTarget = nil
+            navigationProblem = nil
+            recent.removeAll()
         }
         .onChange(of: [panes.primaryTimeline, panes.second, panes.lastSecond].map { $0.map(session.currentKey(for:)) }) {
             panes.refresh(session.currentKey(for:))
         }
-        .onChange(of: active && phase == .active ? panes.second?.objectID : nil, initial: true) { _, id in
-            timelines.setVisibleTimeline(id, in: secondVisibilityID)
-        }
-        .onChange(of: active && phase == .active ? panes.primaryTimeline?.objectID : nil, initial: true) { _, id in
-            timelines.setVisibleTimeline(id, in: windowID)
-        }
-        .onDisappear {
-            timelines.setVisibleTimeline(nil, in: windowID)
-            timelines.setVisibleTimeline(nil, in: secondVisibilityID)
-        }
         // Close detaches the model that the windows share, so each of them must leave it.
         .onChange(of: session.closedKeys) { old, new in
-            if let previous, NetworkSidebarSelection.timeline(previous).isClosed(by: new.dropFirst(old.count)) { self.previous = nil }
             panes.close(Array(new.dropFirst(old.count)))
         }
     }
@@ -310,9 +385,9 @@ struct NetworkDetailView: View {
     let split: Bool
     let activate: () -> Void
 
-    @Binding var scroll: ScrollPosition
+    @Binding var reading: NetworkPanes.Position
     @Binding var focusRequest: UUID?
-    let previous: NetworkObjectKey?
+    let back: (() -> Void)?
     let attention: NetworkAttention
     @Binding var holderTarget: NetworkObjectKey?
     let revealRequest: Int
@@ -335,9 +410,7 @@ struct NetworkDetailView: View {
                         revealRequest: revealRequest, clearTarget: { selection = .network },
                         open: { follow(.timeline($0)) })
         case .attention:
-            NetworkAttentionView(page: attention, coverage: coverage, back: previous.map { key in
-                { openTimeline(session.currentKey(for: key)) }
-            }, canRetry: { item in
+            NetworkAttentionView(page: attention, coverage: coverage, back: back, canRetry: { item in
                 let index = NetworkCompositionCatalog(session.catalog, effective: workspaceController?.effectiveStatuses ?? [:])
                 return session.canEditTimeline(item.id) && !item.timeline.isArchived
                     && session.composition(of: item.timeline, in: index).hold == nil
@@ -360,7 +433,7 @@ struct NetworkDetailView: View {
                             selection = target
                             if target == .network { holderTarget = key }
                         },
-                        focusRequest: $focusRequest, scroll: $scroll
+                        focusRequest: $focusRequest, reading: $reading
                     )
                     // Preserve the draft when a restarted Node changes provider ID.
                     .id(key.objectID)

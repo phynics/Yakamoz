@@ -9,7 +9,7 @@ public final class NetworkTimelineStore {
     private let transport: any NetworkTurnTransport & NetworkHistoryTransport
     private var models: [UUID: NetworkTimelineModel] = [:]
 
-    private var visible: [UUID: UUID] = [:]
+    public private(set) var networkGeneration = 0
     private var seen: [UUID: SeenTurn] = [:]
 
     public init(transport: any NetworkTurnTransport & NetworkHistoryTransport) {
@@ -40,32 +40,42 @@ public final class NetworkTimelineStore {
     public func reset() {
         for model in models.values { model.detach() }
         models.removeAll()
-        visible.removeAll()
+        networkGeneration += 1
         seen.removeAll()
     }
 
-    /// The front window reports its visible Timeline, and clears it on losing focus.
-    /// While visible every update counts as seen. Record the last one on departure,
-    /// so that the next decision on the same Turn still gets its own mark.
-    public func setVisibleTimeline(_ id: UUID?, in window: UUID) {
-        if let old = visible[window], old != id {
-            seen[old] = models[old]?.turns.last.map(SeenTurn.init)
-        }
-        visible[window] = id
+    /// Checking a visit never opens a new model or asks the network for a missing page.
+    public func canRestore(_ position: NetworkPanes.Position, in id: UUID) -> Bool {
+        guard case let .turn(turnID) = position else { return true }
+        return models[id]?.turns.contains { $0.id == turnID } == true
+    }
+
+    public enum Result: Equatable, Sendable {
+        case end
+        case decision(String)
     }
 
     private struct SeenTurn {
         let id: String
-        let ended: Bool
-        let undecided: Set<String>
+        var ended = false
+        var undecided: Set<String> = []
+    }
 
-        init(_ turn: NetworkTranscriptTurn) {
-            id = turn.id
-            if case .ended = turn.phase { ended = true } else { ended = false }
-            undecided = Set(turn.permissions.compactMap {
-                $0.status == .unavailable || $0.status == .connectionLost ? $0.id : nil
-            })
+    /// An answer can be taller than the viewport. Seeing its end says nothing
+    /// about a missed request above it. Ignore callbacks from a replaced model.
+    public func markSeen(_ result: Result, turnID: String, in model: NetworkTimelineModel) {
+        let id = model.timelineID
+        guard models[id] === model, let turn = model.turns.last, turn.id == turnID else { return }
+        var mark = seen[id].flatMap { $0.id == turnID ? $0 : nil } ?? SeenTurn(id: turnID)
+        switch result {
+        case .end:
+            guard case .ended = turn.phase, !mark.ended else { return }
+            mark.ended = true
+        case let .decision(requestID):
+            guard turn.permissions.contains(where: { $0.id == requestID && $0.endedWithoutDecision }),
+                  mark.undecided.insert(requestID).inserted else { return }
         }
+        seen[id] = mark
     }
 
     public func activity(for item: NetworkTimelineItem) -> NetworkTimelineActivity {
@@ -109,12 +119,15 @@ public final class NetworkTimelineStore {
         default: break
         }
 
-        let current = SeenTurn(turn)
         let prior = seen[model.timelineID].flatMap { $0.id == turn.id ? $0 : nil }
-        let away = !visible.values.contains(model.timelineID)
-        let unread = away && current.ended && prior?.ended != true && model.followedWhileRunning(turn.id)
+        let unread: Bool
+        if case .ended = turn.phase {
+            unread = prior?.ended != true && model.followedWhileRunning(turn.id)
+        } else { unread = false }
         if unread && turn.notice?.isError == true { return .attention(.failed) }
-        if away && !current.undecided.isSubset(of: prior?.undecided ?? []) { return .attention(.undecided) }
+        if turn.permissions.contains(where: { $0.endedWithoutDecision && prior?.undecided.contains($0.id) != true }) {
+            return .attention(.undecided)
+        }
         if turn.phase == .running { return .running }
         if limited { return .limited }
         return unread ? .finished : .quiet

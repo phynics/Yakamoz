@@ -17,6 +17,8 @@ struct WindowCommands: FocusedValueKey {
     let dialogs: NetworkTimelineDialogs
     let selectedTimeline: NetworkObjectKey?
     let showQuickOpen: @MainActor () -> Void
+    let back: (@MainActor () -> Void)?
+    let forward: (@MainActor () -> Void)?
     let toggleSecond: (@MainActor () -> Void)?
     let inspect: @MainActor (InspectorTab?) -> Void
     let showNetwork: @MainActor () -> Void
@@ -28,6 +30,7 @@ struct WindowCommands: FocusedValueKey {
 struct TimelineCommands: FocusedValueKey {
     typealias Value = Self
     let key: NetworkObjectKey
+    let showLatest: (@MainActor () -> Void)?
     let focusComposer: (@MainActor () -> Void)?
     let stop: (@MainActor () -> Void)?
     let workspaceMenu: NetworkWorkspaceMenu?
@@ -81,6 +84,13 @@ struct YakamozCommands: Commands {
         }
 
         CommandGroup(after: .sidebar) {
+            Button("Back") { window?.back?() }
+                .keyboardShortcut("[")
+                .disabled(window?.back == nil)
+            Button("Forward") { window?.forward?() }
+                .keyboardShortcut("]")
+                .disabled(window?.forward == nil)
+            Divider()
             Button("Network") { window?.showNetwork() }
                 .keyboardShortcut("0")
                 .disabled(window == nil)
@@ -110,6 +120,8 @@ struct YakamozCommands: Commands {
         }
 
         CommandMenu("Timeline") {
+            Button("Show Latest") { active?.showLatest?() }
+                .disabled(active?.showLatest == nil)
             Button("Focus Composer") { active?.focusComposer?() }
                 .keyboardShortcut("l")
                 .disabled(active?.focusComposer == nil)

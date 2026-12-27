@@ -15,7 +15,7 @@ struct NetworkChatView: View {
     @Environment(\.networkWorkspaceController) private var workspaceController
     @State private var pendingAttach: NetworkWorkspaceRef?
     var focusRequest: Binding<UUID?> = .constant(nil)
-    var scroll: Binding<ScrollPosition> = .constant(ScrollPosition(idType: String.self))
+    var reading: Binding<NetworkPanes.Position> = .constant(.latest)
     @State private var sendFocusToken = 0
     @State private var verified: HistorySource?
     @State private var failed: HistorySource?
@@ -73,7 +73,9 @@ struct NetworkChatView: View {
         var cancel: (@MainActor () -> Void)?
         if allowsDraft { focus = { sendFocusToken += 1 } }
         if runningTurn?.isStopping == false { cancel = { stop() } }
-        return TimelineCommands(key: key, focusComposer: focus, stop: cancel, workspaceMenu: workspaceMenu)
+        var latest: (@MainActor () -> Void)?
+        if reading.wrappedValue != .latest { latest = { reading.wrappedValue = .latest } }
+        return TimelineCommands(key: key, showLatest: latest, focusComposer: focus, stop: cancel, workspaceMenu: workspaceMenu)
     }
 
     @ViewBuilder
@@ -173,7 +175,7 @@ struct NetworkChatView: View {
     @ViewBuilder
     private func content(canRead: Bool, canSend: Bool) -> some View {
         if !model.turns.isEmpty {
-            NetworkTranscriptView(model: model, isOnline: canRead, canSend: canSend, position: scroll)
+            NetworkTranscriptView(model: model, isOnline: canRead, canSend: canSend, reading: reading)
         } else if model.isLoadingHistory {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if !model.hasLoadedHistory {
@@ -194,6 +196,7 @@ struct NetworkChatView: View {
         guard let timeline, allowsDraft, runningTurn == nil else { return }
         let current = source(timeline, composition(timeline))
         guard current.availability == .ready, verified == current, model.sendDraft() else { return }
+        reading.wrappedValue = .latest
         sendFocusToken += 1
     }
 }

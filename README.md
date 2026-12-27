@@ -50,6 +50,7 @@ make check        # import rules that the compiler cannot check (no build)
 make test-network # the same tests without a build of the app
 make snapshots    # PNG files of the UI scenes into .build/snapshots
 make run          # run the app with private data and settings
+YAKAMOZ_APPEARANCE=dark make run  # check the window in dark mode (or use light)
 make e2e          # live tests against a private MQTT broker and a real Gnostic Node
 make e2e TRANSPORT=zenoh  # private Zenoh router, same Node and tests on Apple Silicon
 
@@ -169,6 +170,13 @@ The second pane can stay open while you visit Network or Attention. If space is 
 the Inspector closes to leave room for both panes. **Open in New Window** gives a Timeline
 its own window. The two views share drafts and Turn state.
 
+**Back and Forward.** Press ⌘[ or ⌘] to revisit a destination in the active pane.
+Scroll up to keep reading earlier messages while new replies arrive. Choose **Latest**
+to follow the conversation again. A send from this pane also returns it to Latest.
+Returning to a saved position starts at the loaded Turn. Each pane remembers up to 50 visits
+in memory. A completion or missed decision stays unread until its result comes into view
+in the front window.
+
 When macOS restores a window, Yakamoz looks for its saved object IDs until the first
 discovery and Timeline lists finish. Choosing another destination ends the wait. Only
 IDs and window state are saved. Discussions, drafts, event payloads and searches stay in memory.
@@ -180,6 +188,7 @@ front window. Closing a Timeline removes it from every window that shares it.
 | --- | --- |
 | ⌘N | New Timeline |
 | ⇧⌘N | New Window |
+| ⌘[ / ⌘] | Back / Forward in the active pane |
 | ⌘0 | Network |
 | ⌘1 | Attention |
 | ⌘F | Filter the sidebar |

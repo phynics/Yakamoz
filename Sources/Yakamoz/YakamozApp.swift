@@ -40,6 +40,19 @@ enum YakamozMain {
 private final class ServiceLifecycle: NSObject, NSApplicationDelegate {
     weak var service: MacService?
 
+    #if DEBUG
+    // Rehearse the real sidebar material without changing the Mac's appearance.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["YAKAMOZ_PROFILE"] != nil else { return }
+        switch environment["YAKAMOZ_APPEARANCE"] {
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        default: break
+        }
+    }
+    #endif
+
     func applicationWillTerminate(_ notification: Notification) {
         service?.shutdown()
     }
