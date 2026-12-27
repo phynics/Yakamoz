@@ -50,6 +50,7 @@ make check        # import rules that the compiler cannot check (no build)
 make test-network # the same tests without a build of the app
 make snapshots    # PNG files of the UI scenes into .build/snapshots
 make run          # run the app with private data and settings
+YAKAMOZ_APPEARANCE=dark make run  # check the window in dark mode (or use light)
 make e2e          # live tests against a private MQTT broker and a real Gnostic Node
 make e2e TRANSPORT=zenoh  # private Zenoh router, same Node and tests on Apple Silicon
 
