@@ -66,14 +66,14 @@ public extension NetworkTranscriptTurn {
         case .ended(.cancelled):
             NetworkTurnNotice(text: "Cancelled", isError: false)
         case .ended(.endedUnspecified):
-            NetworkTurnNotice(text: "The Runtime stopped without a reason. The answer can be incomplete.", isError: false)
+            NetworkTurnNotice(text: "The Executor stopped without a reason. The answer can be incomplete.", isError: false)
         case .ended(.insertionUnknown):
             NetworkTurnNotice(
-                text: "The Node does not know whether the Runtime received this message. Check the result before you send it again.",
+                text: "Result not known. The holder can’t confirm whether the Executor received this message. Check the result before you send it again.",
                 isError: true
             )
         case .ended(.unavailable):
-            NetworkTurnNotice(text: "The Node could not read how this Turn ended.", isError: true)
+            NetworkTurnNotice(text: "Result not known. The holder could not read how this Turn ended.", isError: true)
         case let .ended(.failed(reasonCode, message)):
             NetworkTurnNotice(text: message ?? reasonCode.map { "The Turn failed (\($0))." } ?? "The Turn failed.", isError: true)
         case .endNotLoaded:
@@ -82,7 +82,7 @@ public extension NetworkTranscriptTurn {
             NetworkTurnNotice(text: error.localizedDescription, isError: true, action: error.isRetryable ? .tryAgain : nil)
         case let .observationLost(error):
             NetworkTurnNotice(
-                text: "Yakamoz lost the connection to this Turn. It can still be running. \(error.localizedDescription)",
+                text: "Result not known. This Turn may still be running. \(error.localizedDescription)",
                 isError: true, action: .checkAgain
             )
         }

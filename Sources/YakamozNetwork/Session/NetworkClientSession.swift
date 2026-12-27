@@ -219,6 +219,15 @@ public final class NetworkClientSession {
         catalog.object(for: key) != nil
     }
 
+    /// An open Timeline can outlive its list entry and its Executor's advertisement.
+    public func composition(of timeline: NetworkTimelineRef, in index: NetworkCompositionCatalog) -> NetworkTimelineComposition {
+        index.composition(
+            of: timeline, online: state.isOnline,
+            lookingUp: state.isOnline && (!discoveryReturned || loadingLists.contains(timeline.key.providerID)),
+            lastOwner: timelineOwners[timeline.key.objectID]
+        )
+    }
+
     /// The live Runtimes that can get a new Timeline.
     public var usableRuntimes: [NetworkRuntime] {
         catalog.sortedRuntimes.filter(\.compatibility.isCompatible)

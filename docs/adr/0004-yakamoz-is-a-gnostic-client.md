@@ -1,5 +1,8 @@
 # Yakamoz is a Gnostic client
 
+[ADR 0006](0006-timeline-hosting-by-platform.md) amends this decision for an
+iPhone target only. The Mac may supervise a separate Gnostic service.
+
 Yakamoz is a Gnostic client first. The app opens on the network, Network turns are its main
 activity, and a network-only user needs no LLM provider. This supersedes the "client mode"
 framing in [ADR 0002](0002-embed-gnosticcore-consumer-client.md). The rest of ADR 0002

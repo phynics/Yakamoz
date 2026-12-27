@@ -5,6 +5,7 @@ struct NetworkAttentionView: View {
     let page: NetworkAttention
     var coverage: NetworkAttentionCoverage = .complete
     var back: (() -> Void)?
+    var canRetry: (NetworkTimelineItem) -> Bool = { _ in false }
     let open: (NetworkObjectKey) -> Void
 
     // Keep the footprint of each resolved card for this visit. A quick second click
@@ -89,7 +90,7 @@ struct NetworkAttentionView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 ForEach(entries) { entry in
-                    AttentionCard(entry: entry) { open(entry.item.id) }
+                    AttentionCard(entry: entry, canRetry: canRetry(entry.item)) { open(entry.item.id) }
                 }
             }
         }
@@ -98,6 +99,7 @@ struct NetworkAttentionView: View {
 
 private struct AttentionCard: View {
     let entry: NetworkAttentionEntry
+    var canRetry = false
     let open: () -> Void
 
     private var answer: String {
@@ -155,7 +157,7 @@ private struct AttentionCard: View {
             } else if let notice = entry.turn.notice {
                 Text(notice.text)
                 switch notice.action {
-                case .tryAgain: Button("Try Again") { entry.model.retry(entry.turn.id) }
+                case .tryAgain: Button("Try Again") { entry.model.retry(entry.turn.id) }.disabled(!canRetry || entry.model.isBusy || entry.model.waitingForTurnStatus || entry.model.history.isQuarantined)
                 case .checkAgain: Button("Check Again") { entry.model.retry(entry.turn.id) }
                 default: EmptyView()
                 }

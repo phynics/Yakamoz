@@ -19,6 +19,16 @@ public struct NetworkPanes: Equatable, Sendable {
     public var activeTimeline: NetworkObjectKey? { active == .second ? second : primaryTimeline }
     public var canToggle: Bool { second != nil || lastSecond != nil }
 
+    /// A link to a visible Timeline focuses its pane. Explicit sidebar selection
+    /// can still move it into the primary pane.
+    public mutating func follow(_ destination: NetworkSidebarSelection) {
+        if case let .timeline(key) = destination, key.objectID == second?.objectID {
+            activate(.second)
+        } else {
+            select(destination)
+        }
+    }
+
     public mutating func select(_ destination: NetworkSidebarSelection?) {
         first = destination
         active = .first

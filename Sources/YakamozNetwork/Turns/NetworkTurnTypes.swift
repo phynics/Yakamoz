@@ -188,8 +188,8 @@ public protocol NetworkTurnTransport: Sendable {
     /// The largest prompt the Node accepts, in UTF-8 bytes.
     var maximumPromptBytes: Int { get }
 
-    /// Returns when the Turn ends. A repeated call with the same address and prompt attaches
-    /// to the same Turn and never runs it twice. Throws ``NetworkCallError``.
+    /// Returns when the Turn ends. On uncertain admission use replay and history.
+    /// Throws ``NetworkCallError``.
     func runTurn(_ address: NetworkTurnAddress, prompt: String) async throws
 
     /// Finishes normally only after the terminal update, and throws ``NetworkCallError``

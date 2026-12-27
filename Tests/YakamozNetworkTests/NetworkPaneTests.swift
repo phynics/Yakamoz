@@ -8,6 +8,25 @@ struct NetworkPaneTests {
     private let b = NetworkObjectKey(objectID: UUID(), providerID: "B")
     private let c = NetworkObjectKey(objectID: UUID(), providerID: "C")
 
+    @Test func aLinkFollowsAnAlreadyOpenTimelineWithoutClosingTheNetworkPage() {
+        var state = NetworkPanes()
+        state.openBeside(b)
+        state.select(.workspace(a))
+        state.follow(.timeline(b))
+        #expect(state.first == .workspace(a))
+        #expect(state.activeTimeline == b)
+        state.activate(.first)
+        state.follow(.timeline(.init(objectID: b.objectID, providerID: "returning")))
+        #expect(state.first == .workspace(a))
+        #expect(state.activeTimeline == b)
+        state.follow(.timeline(c))
+        #expect(state.activeTimeline == c)
+        #expect(state.second == b)
+        state.follow(.runtime(a))
+        #expect(state.first == .runtime(a))
+        #expect(state.active == .first)
+    }
+
     @Test func openReplaceToggleAndSelectAnExistingPane() {
         var state = NetworkPanes()
         #expect(!state.canToggle)

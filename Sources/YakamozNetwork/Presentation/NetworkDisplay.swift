@@ -120,7 +120,7 @@ public enum NetworkChatAvailability: Equatable, Sendable {
         case .incompatible:
             return .blocked(reason: status.explanation ?? "This timeline is incompatible.")
         case .offline:
-            return .blocked(reason: "This Timeline is offline. You can send messages when its Node offers it again.")
+            return .blocked(reason: "Holder unavailable.")
         case .live, .degraded:
             break
         }
@@ -128,7 +128,7 @@ public enum NetworkChatAvailability: Equatable, Sendable {
             return .readOnly(reason: "This timeline is archived.")
         }
         guard hasRuntime else {
-            return .readOnly(reason: "The Runtime of this Timeline is not on the network, so it cannot run Turns.")
+            return .readOnly(reason: "This Timeline cannot run Turns without an Executor.")
         }
         return .ready
     }
@@ -233,14 +233,18 @@ public extension NetworkProvenance {
 }
 
 public extension NetworkCatalogState {
-    /// Timelines that list `workspace` among their attached workspace ids.
+    /// Visible Timelines whose attachment resolves to this specific provider.
     func timelines(attachedTo workspace: NetworkWorkspaceRef) -> [NetworkTimelineRef] {
-        sortedTimelines.filter { $0.attachedWorkspaceIDs.contains(workspace.key.objectID) }
+        NetworkInventory(self).timelines(attachedTo: workspace)
     }
 
-    /// The Runtime a timeline is attached to, when it is listed under the same provider.
+    /// A matching route cannot override a contradiction in the stable Node identities.
     func runtime(for timeline: NetworkTimelineRef) -> NetworkRuntime? {
-        guard let runtimeID = timeline.runtimeInstanceID else { return nil }
-        return runtimes[NetworkObjectKey(objectID: runtimeID, providerID: timeline.key.providerID)]
+        guard let runtimeID = timeline.runtimeInstanceID,
+              let runtime = runtimes[NetworkObjectKey(objectID: runtimeID, providerID: timeline.key.providerID)]
+        else { return nil }
+        if let holder = timeline.provenance.nodeID, let executor = runtime.provenance.nodeID,
+           holder != executor { return nil }
+        return runtime
     }
 }

@@ -1,5 +1,8 @@
 # Embed GnosticCore as a consumer-only Gnostic client
 
+[ADR 0006](0006-timeline-hosting-by-platform.md) permits a foreground host
+in a separate iPhone target. The Mac stays a consumer.
+
 Amended by [ADR 0004](0004-yakamoz-is-a-gnostic-client.md): the client is now the product,
 not a mode. Gnostic's public client library has landed, so `YakamozNetwork` links
 `GnosticClient` and `GnosticProtocol`, and no longer `GnosticCore`. It stores the broker settings

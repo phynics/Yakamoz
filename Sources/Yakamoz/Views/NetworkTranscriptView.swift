@@ -11,6 +11,7 @@ struct NetworkTranscriptView: View {
     private static let inset: CGFloat = 20
     let model: NetworkTimelineModel
     let isOnline: Bool
+    let canSend: Bool
     /// Follows the first visible Turn, which then keeps its place when older ones appear above it.
     @Binding var position: ScrollPosition
 
@@ -21,11 +22,11 @@ struct NetworkTranscriptView: View {
                 if model.history.hasOlder {
                     Button("Load Earlier Messages") { Task { await model.loadOlder() } }
                         .buttonStyle(.link)
-                        .disabled(model.isLoadingHistory)
+                        .disabled(!isOnline || model.isLoadingHistory)
                 }
                 LazyVStack(alignment: .leading, spacing: 20) {
                     ForEach(model.turns) { turn in
-                        NetworkTurnView(turn: turn, model: model, isOnline: isOnline)
+                        NetworkTurnView(turn: turn, model: model, isOnline: isOnline, canSend: canSend)
                     }
                 }
                 .scrollTargetLayout()
@@ -53,6 +54,7 @@ private struct NetworkTurnView: View {
     let turn: NetworkTranscriptTurn
     let model: NetworkTimelineModel
     let isOnline: Bool
+    let canSend: Bool
     @Environment(\.expandTranscriptDetails) private var expandDetails
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -99,7 +101,7 @@ private struct NetworkTurnView: View {
                 }
             }
 
-            if let activity = turn.activity {
+            if isOnline, let activity = turn.activity {
                 HStack(spacing: 6) {
                     if reduceMotion { Image(systemName: "ellipsis.circle") }
                     else { ProgressView().controlSize(.small) }
@@ -109,6 +111,9 @@ private struct NetworkTurnView: View {
                 .foregroundStyle(.secondary)
             }
 
+            if !isOnline, turn.phase == .running {
+                Text("Result not known. This Turn may still be running.").foregroundStyle(.secondary)
+            }
             if let notice = turn.notice { noticeView(notice) }
         }
     }
@@ -132,11 +137,19 @@ private struct NetworkTurnView: View {
             Label(notice.text, systemImage: notice.isError ? "exclamationmark.triangle" : "info.circle")
                 .foregroundStyle(notice.isError ? Color.red : Color.secondary)
             switch notice.action {
-            case .tryAgain: Button("Try Again") { model.retry(turn.id) }
-            case .checkAgain: Button("Check Again") { model.retry(turn.id) }
+            case .tryAgain: Button("Try Again") { model.retry(turn.id) }.disabled(!canSend || model.isBusy)
+            case .checkAgain: Button("Check Again") { model.retry(turn.id) }.disabled(!isOnline)
             case .loadRest:
-                Button("Load the Rest") { Task { await model.loadLater() } }.disabled(model.isLoadingHistory)
-            case nil: EmptyView()
+                Button("Load the Rest") { Task { await model.loadLater() } }.disabled(!isOnline || model.isLoadingHistory)
+            case nil:
+                if turn.phase == .ended(.cancelled), !turn.prompt.isEmpty {
+                    if model.draft.isEmpty && canSend {
+                        Button("Send Again…") { model.prepareResend(turn.id) }
+                            .help("Put this message in the composer for review")
+                    } else {
+                        Button("Copy Message") { copyNetworkValue(turn.prompt) }
+                    }
+                }
             }
         }
         .font(.callout)
@@ -220,7 +233,7 @@ private struct NetworkPlanView: View {
                 .accessibilityLabel("\(step.content), \(step.stateLabel)")
             }
             if plan.isTruncated {
-                Text("The Node shortened this plan.").font(.caption).foregroundStyle(.secondary)
+                Text("The holder shortened this plan.").font(.caption).foregroundStyle(.secondary)
             }
         }
         .font(.callout)
@@ -248,7 +261,7 @@ private struct NetworkPermissionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label {
-                Text(isAnswerSent ? "Waiting for confirmation" : "The Runtime is waiting for approval")
+                Text(isAnswerSent ? "Waiting for confirmation" : "The Executor is waiting for approval")
                     .font(.callout.weight(.semibold))
             } icon: {
                 Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
@@ -257,7 +270,7 @@ private struct NetworkPermissionView: View {
                 .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-            Text("The Runtime may have omitted details of this action.")
+            Text("The Executor may have omitted details of this action.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             HStack(spacing: 10) {

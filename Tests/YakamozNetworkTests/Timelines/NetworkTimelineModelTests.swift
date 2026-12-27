@@ -70,7 +70,7 @@ struct NetworkTimelineModelTests {
 
     @Test func `history ends a Turn that the client lost`() async throws {
         let offline = NetworkCallError(reasonCode: "providerOffline")
-        transport.runFailures = [offline, offline]
+        transport.runFailures = [offline]
         transport.replayFailures = [offline, offline]
         model.send("hi")
         try await eventually("the loss") { model.turns.first?.phase == .observationLost(offline) && !model.isLoadingHistory }
@@ -203,20 +203,81 @@ struct NetworkTimelineModelTests {
         #expect(model.isBusy)
     }
 
-    @Test func `looks for a lost Turn by sending the same message with the same ID`() async throws {
+    @Test func `checking a lost Turn reads history without submitting the prompt again`() async throws {
         let offline = NetworkCallError(reasonCode: "providerOffline")
-        transport.runFailures = [offline, offline]
+        transport.runFailures = [offline]
         transport.replayFailures = [offline, offline]
         model.send("hi")
         try await eventually("the loss") { !model.isBusy }
-        // The Node is not back yet. That is still a loss and not a refusal.
-        let missing = NetworkCallError(reasonCode: "timelineUnavailable")
-        transport.runFailures = [missing, missing]
+        try await eventually("finished checking history") { !model.isLoadingHistory }
+        let count = transport.runCount("one")
+        model.draft = "work on this next"
+        transport.historyResults = [.success(.init(entries: whole("one")))]
         model.retry("one")
-        try await eventually("the second loss") { model.turns[0].phase == .observationLost(missing) }
-        model.retry("one")
-        try await eventually("the fifth run") { transport.runCount("one") == 5 }
-        #expect(transport.calls.last { if case .run = $0 { true } else { false } } == .run("one", prompt: "hi"))
+        try await eventually("checked the result") { model.turns.first?.phase == .ended(.completed) }
+        #expect(transport.runCount("one") == count)
+        #expect(model.draft == "work on this next")
+    }
+
+    @Test func returningHolderCanConfirmAnUnacknowledgedTurnWithoutAnotherSend() async throws {
+        model.send("first")
+        try await transport.wait(for: .run("one", prompt: "first"))
+        model.suspendPermissions(recheck: {})
+        model.draft = "keep this draft"
+        #expect(!model.isBusy)
+        transport.historyResults = [.success(.init(entries: [entry("one", .prompt("first"), running: true)]))]
+        await model.refresh()
+        try await transport.wait(for: .replay("one", after: 0))
+        #expect(transport.runCount("one") == 1)
+        #expect(model.draft == "keep this draft")
+        model.detach()
+    }
+
+    @Test func returningHistoryDoesNotAuthorizeSendingBeforeThePendingTurnIsChecked() async throws {
+        let running = entry("other", .prompt("pending"), running: true)
+        transport.historyResults = [.success(.init(entries: [running], endCursor: "e"))]
+        await model.loadNewest()
+        try await transport.wait(for: .replay("other", after: 0))
+        model.suspendPermissions(recheck: {})
+        model.draft = "next"
+        transport.historyResults = [.success(.init(entries: []))]
+        #expect(await model.refresh())
+        #expect(model.waitingForTurnStatus)
+        #expect(!model.sendDraft())
+        #expect(model.draft == "next")
+        #expect(model.sendCount == 0)
+        transport.historyResults = [.success(.init(entries: [entry("other", .outcome(.completed))]))]
+        #expect(await model.refresh())
+        #expect(!model.waitingForTurnStatus)
+        #expect(model.draft == "next")
+        #expect(model.sendCount == 0)
+    }
+
+    @Test func staleCursorAndFailedReloadPreserveTheVisibleHistory() async {
+        transport.historyResults = [.success(.init(entries: whole("first"), endCursor: "old"))]
+        await model.loadNewest()
+        let previous = model.history
+        transport.historyResults = [.failure(.init(reasonCode: "historyCursorInvalid")), .failure(.init(reasonCode: "providerOffline"))]
+        #expect(await model.refresh() == false)
+        #expect(model.history == previous)
+        #expect(model.errorMessage != nil)
+    }
+
+    @Test func resendOnlyPreparesAnEmptyDraftAfterAConfirmedInterruption() async {
+        transport.historyResults = [.success(.init(entries: [entry("a", .prompt("my message")), entry("a", .outcome(.cancelled))]))]
+        await model.loadNewest()
+        model.draft = "my next message"
+        #expect(!model.prepareResend("a"))
+        #expect(model.draft == "my next message")
+        model.draft = ""
+        #expect(!model.prepareResend("unknown"))
+        #expect(model.prepareResend("a"))
+        #expect(model.draft == "my message")
+        #expect(model.resendWarning != nil)
+        #expect(model.sendCount == 0)
+        #expect(transport.runCount("a") == 0)
+        model.draft = ""
+        #expect(model.resendWarning == nil)
     }
 
     @Test func `an ended Turn offers no permission`() async throws {
@@ -553,16 +614,11 @@ struct NetworkTimelineModelTests {
         await model.cancel("one")
         try await eventually("the end of the wait") { !model.isBusy }
         #expect(transport.runCount("one") == 1)
-        #expect(isRefused(model.turns[0]))
-        #expect(model.turns[0].notice?.action == .tryAgain)
+        #expect(model.turns[0].notice?.action == .checkAgain)
         #expect(model.errorMessage == nil)
-        // The user wants it after all, so the old stop must not stop it.
-        let cancels = transport.calls.count { $0 == .cancel("one") }
         model.retry("one")
-        try await eventually("the second run") { transport.runCount("one") >= 2 }
-        try await Task.sleep(for: .milliseconds(60))
-        #expect(transport.calls.count { $0 == .cancel("one") } == cancels)
-        #expect(model.turns[0].activity == "Working…")
+        try await eventually("read-only check") { transport.calls.contains(.history(.newest)) }
+        #expect(transport.runCount("one") == 1)
         model.detach()
     }
 
@@ -622,7 +678,7 @@ struct NetworkTimelineModelTests {
         try await transport.wait(for: .run("one", prompt: "hi"))
         await model.cancel("one")
         try await eventually("the end of the wait") { !model.isBusy }
-        #expect(isRefused(model.turns[0]))
+        #expect(model.turns[0].notice?.action == .checkAgain)
         // No refresh from outside: the Timeline stays open and its Node stays available.
         transport.historyResults = [.success(.init(entries: [entry("one", .prompt("hi")), entry("one", .outcome(.cancelled))], endCursor: "e"))]
         transport.cancelResult = .success(true)

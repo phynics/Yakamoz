@@ -41,7 +41,7 @@ struct NetworkSidebar: View {
                 focusComposer()
                 return .handled
             }
-            if session.state.isOnline {
+            if session.state.isOnline || !session.openSessions.isEmpty {
                 Divider()
                 filterField.padding(10)
             }
@@ -89,6 +89,7 @@ struct NetworkSidebar: View {
 /// Connection and Attention remain reachable even when discovery is empty.
 struct NetworkSidebarSection: View {
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.networkWorkspaceController) private var workspaceController
     let session: NetworkClientSession
     let timelines: NetworkTimelineStore
     /// The list that contains this section shows them with ``NetworkTimelineDialogsView``.
@@ -151,7 +152,8 @@ struct NetworkSidebarSection: View {
         }
         .tag(NetworkSidebarSelection.network)
 
-        if session.state.isOnline {
+        if session.state.isOnline || !content.timelines.isEmpty {
+            let index = NetworkCompositionCatalog(session.catalog, effective: workspaceController?.effectiveStatuses ?? [:])
             let matches = content.networkMatches(filter)
             let list = content.timelineList(groupedByNode: groupedByNode, filter: filter,
                                             waiting: Set(approvals.map(\.item.id)))
@@ -176,7 +178,7 @@ struct NetworkSidebarSection: View {
                             .selectionDisabled()
                     }
                     ForEach(group.timelines) { item in
-                        timelineRow(item)
+                        timelineRow(item, index: index)
                     }
                 }
             }
@@ -196,9 +198,9 @@ struct NetworkSidebarSection: View {
         }
     }
 
-    private func timelineRow(_ item: NetworkTimelineItem) -> some View {
+    private func timelineRow(_ item: NetworkTimelineItem, index: NetworkCompositionCatalog) -> some View {
         NetworkTimelineRow(item: item, activity: timelines.activity(for: item), startedAt: timelines.runningSince(item),
-                           groupedByNode: groupedByNode)
+                           parts: session.composition(of: item.timeline, in: index))
             .contextMenu {
                 Button("Open Beside") { openBeside(item.id) }.disabled(primary?.objectID == item.id.objectID)
                 Button("Copy Timeline ID") { copyNetworkValue(item.id.objectID.uuidString) }
@@ -240,7 +242,7 @@ struct NetworkTimelineRow: View {
     let item: NetworkTimelineItem
     let activity: NetworkTimelineActivity
     let startedAt: Date?
-    var groupedByNode = false
+    let parts: NetworkTimelineComposition
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var timeline: NetworkTimelineRef { item.timeline }
@@ -252,20 +254,28 @@ struct NetworkTimelineRow: View {
                 Text(timeline.title)
                     .fontWeight(activity == .finished ? .semibold : .regular)
                     .foregroundStyle(activity == .offline ? .secondary : .primary)
-                Text(groupedByNode ? (item.runtime?.name ?? "No Runtime") : item.subtitle)
+                Text(parts.holder)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             .lineLimit(1)
             Spacer(minLength: 0)
-            trailing
-                .foregroundStyle(.secondary)
-                .fixedSize()
+            Group {
+                if parts.hold == .checking {
+                    Text("Looking up").font(.caption)
+                } else if parts.hold != nil {
+                    Text("Ⅱ On hold").font(.caption)
+                } else {
+                    trailing
+                }
+            }
+            .foregroundStyle(.secondary)
+            .fixedSize()
         }
         .padding(.vertical, 2)
         .help([timeline.provenance.displayName, activity.label, item.status.explanation].compactMap(\.self).joined(separator: "\n"))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([timeline.title, item.subtitle, activity.label, flags].compactMap(\.self).joined(separator: ", "))
+        .accessibilityLabel([timeline.title, "Held by \(parts.holder)", activity.label, parts.hold.map { $0 == .checking ? $0.reason : "On hold, " + $0.reason }, flags].compactMap(\.self).joined(separator: ", "))
     }
 
     private var flags: String? {

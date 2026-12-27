@@ -13,6 +13,10 @@ struct SnapshotScene {
         SnapshotScene(name: "settings-mqtt", size: CGSize(width: 520, height: 740)) { await settings(.mqtt) },
         SnapshotScene(name: "settings-zenoh", size: CGSize(width: 520, height: 580)) { await settings(.zenoh) },
         SnapshotScene(name: "settings-off", size: CGSize(width: 520, height: 580)) { await settings(.preferred, enabled: false) },
+        SnapshotScene(name: "this-mac-off", size: CGSize(width: 520, height: 560)) { macSettings(.off) },
+        SnapshotScene(name: "this-mac-ready", size: CGSize(width: 520, height: 560)) { macSettings(.ready) },
+        SnapshotScene(name: "this-mac-in-use", size: CGSize(width: 520, height: 560)) { macSettings(.failed(.inUse)) },
+        SnapshotScene(name: "this-mac-exit", size: CGSize(width: 520, height: 560)) { macSettings(.failed(.exited(1))) },
         SnapshotScene(name: "welcome-zenoh") {
             AnyView(NetworkWelcomeView(session: offline))
         },
@@ -46,7 +50,8 @@ struct SnapshotScene {
             return AnyView(List {
                 if let item = items.first {
                     ForEach(activities.indices, id: \.self) { i in
-                        NetworkTimelineRow(item: item, activity: activities[i], startedAt: .now.addingTimeInterval(-60))
+                        NetworkTimelineRow(item: item, activity: activities[i], startedAt: .now.addingTimeInterval(-60),
+                                           parts: NetworkCompositionCatalog(session.catalog).composition(of: item.timeline, online: i != 1))
                     }
                 }
             }.listStyle(.sidebar))
@@ -60,6 +65,24 @@ struct SnapshotScene {
             let session = await Self.session(transport)
             for _ in 0..<100 where !session.hasIncompleteTimelineList { try? await Task.sleep(for: .milliseconds(10)) }
             return sidebar(session, transport: transport)
+        },
+        SnapshotScene(name: "composition-mixed", size: CGSize(width: 1180, height: 460)) {
+            await composition(.mixed)
+        },
+        SnapshotScene(name: "composition-narrow", size: CGSize(width: 360, height: 480)) {
+            await composition(.mixed)
+        },
+        SnapshotScene(name: "composition-local-narrow", size: CGSize(width: 360, height: 480)) {
+            await composition(.local)
+        },
+        SnapshotScene(name: "hold-workspace", size: CGSize(width: 1020, height: 650)) {
+            await composition(.workspace)
+        },
+        SnapshotScene(name: "hold-holder", size: CGSize(width: 360, height: 500)) {
+            await composition(.holder)
+        },
+        SnapshotScene(name: "hold-executor", size: CGSize(width: 680, height: 450)) {
+            await composition(.executor)
         },
         SnapshotScene(name: "composer-locked", size: CGSize(width: 560, height: 100)) {
             composer("", reason: "This Timeline is archived.")
@@ -180,8 +203,17 @@ struct SnapshotScene {
             transport.projectRoots = .failure(NetworkCallError(reasonCode: "callTimedOut", isRetryable: true))
             return await newTimeline(transport)
         },
-        SnapshotScene(name: "network-page", size: CGSize(width: 700, height: 768)) { await network() },
-        SnapshotScene(name: "network-page-node-silent", size: CGSize(width: 700, height: 768)) { await network(silent: true) },
+        SnapshotScene(name: "network-page", size: CGSize(width: 700, height: 850)) { await network() },
+        SnapshotScene(name: "network-page-node-silent", size: CGSize(width: 700, height: 900)) { await network(silent: true) },
+        SnapshotScene(name: "network-executors-narrow", size: CGSize(width: 360, height: 800)) {
+            await network(scope: .executors)
+        },
+        SnapshotScene(name: "network-workspaces", size: CGSize(width: 700, height: 640)) {
+            await network(scope: .workspaces)
+        },
+        SnapshotScene(name: "network-offline", size: CGSize(width: 360, height: 420)) {
+            AnyView(NetworkPage(session: offline, reports: .init(), dialogs: .init(), open: { _ in }))
+        },
         SnapshotScene(name: "inspector-status", size: CGSize(width: 360, height: 640)) { await inspector(.status) },
         SnapshotScene(name: "inspector-events", size: CGSize(width: 360, height: 640)) { await inspector(.events) },
     ]
@@ -206,11 +238,61 @@ struct SnapshotScene {
         return AnyView(NetworkSettingsView(settings: settings, session: session, secrets: secrets))
     }
 
+    private static func macSettings(_ status: MacService.Status) -> AnyView {
+        let choices = MacServiceFiles(
+            executable: URL(fileURLWithPath: "/opt/homebrew/bin/gnostic"),
+            manifest: URL(fileURLWithPath: "/Users/demo/.gnostic/config.json"),
+            stateFolder: URL(fileURLWithPath: "/Users/demo/Library/Application Support/Gnostic/Work")
+        )
+        return AnyView(MacServiceSettingsView(
+            files: .constant(status == .off ? .init() : choices), enabled: .constant(status != .off),
+            status: status, retry: {}
+        ))
+    }
+
     private static func composer(_ text: String, reason: String?) -> AnyView {
         AnyView(ComposerView(
             text: .constant(text), isSending: false, onSend: {}, onCancel: {},
-            isDisabled: reason != nil, disabledReason: reason, maximumPromptBytes: 100
+            isDisabled: reason != nil, allowsDraft: reason == nil, disabledReason: reason, maximumPromptBytes: 100
         ))
+    }
+
+    private enum CompositionScene { case local, mixed, workspace, holder, executor }
+
+    private static func composition(_ scene: CompositionScene) async -> AnyView {
+        let files = NetworkWorkspaceRef(
+            key: .init(objectID: sampleWorkspace.key.objectID, providerID: "Studio"),
+            uri: "file:///projects/notes", trustLevel: .readOnly,
+            status: scene == .workspace ? .missing : .active,
+            effectiveStatus: scene == .workspace ? .unavailable : .available,
+            toolNames: ["Read"], provenance: .init(providerID: "Studio"), compatibility: compatible
+        )
+        let timeline = NetworkTimelineRef(
+            key: timelineKey, title: "Review release notes", isArchived: false, isPrivate: false,
+            runtimeInstanceID: runtimeID, attachedWorkspaceIDs: scene == .mixed || scene == .workspace ? [files.key.objectID] : [],
+            provenance: .init(providerID: provider), compatibility: compatible
+        )
+        var catalog: [DiscoveredNetworkObject] = [.timeline(timeline)]
+        if scene != .executor { catalog.append(objects[0]) }
+        if scene == .mixed || scene == .workspace { catalog.append(.workspace(files)) }
+        let transport = FixtureNetworkTransport(
+            objects: catalog,
+            page: scene == .workspace ? running.page : .init(entries: [
+                entry("notes", .prompt("What changed since Tuesday?")),
+                entry("notes", .answer("The release notes now cover **approval reminders** and keyboard navigation.")),
+                entry("notes", .outcome(.completed))
+            ]), runningUpdates: scene == .workspace ? running.runningUpdates : []
+        )
+        let session = await Self.session(transport)
+        let model = NetworkTimelineModel(timelineID: timelineKey.objectID, transport: transport)
+        await loadFixture(transport, into: model)
+        model.draft = "Add a note about offline work."
+        if scene == .holder {
+            session.openSession(timelineKey)
+            await session.stop()
+        }
+        return AnyView(NetworkChatView(key: timelineKey, session: session, model: model, split: true)
+            .environment(\.networkWorkspaceController, NetworkWorkspaceController(transport: transport)))
     }
 
     private static func twoTimelines(sidebarWidth: CGFloat) async -> AnyView {
@@ -265,17 +347,40 @@ struct SnapshotScene {
                                              session: session, transport: running, log: log, tab: .constant(tab), selection: 5))
     }
 
-    private static func network(silent: Bool = false, details: NetworkSidebarSelection? = nil) async -> AnyView {
+    private static func network(
+        silent: Bool = false, details: NetworkSidebarSelection? = nil, scope: NetworkPage.Scope = .machines
+    ) async -> AnyView {
         let extra = NetworkRuntime(
             key: .init(objectID: UUID(), providerID: "worker-02"), name: "Package builder",
             backendHealth: .failed, backendKind: nil, backendVersion: nil,
             provenance: .init(providerID: "worker-02", nodeID: UUID(uuidString: "98B210AF-0000-4000-8000-000000000002")), compatibility: compatible
         )
-        let catalog = objects + [.workspace(sampleWorkspace)] + (details == nil ? [.runtime(extra)] : [])
+        let shared = NetworkTimelineRef(
+            key: .init(objectID: UUID(), providerID: provider), title: "Check release notes",
+            isArchived: false, isPrivate: false, runtimeInstanceID: runtimeID, attachedWorkspaceIDs: [sampleWorkspace.key.objectID],
+            provenance: .init(providerID: provider), compatibility: compatible
+        )
+        let hidden = NetworkTimelineRef(
+            key: .init(objectID: UUID(), providerID: provider), title: "Private fixture",
+            isArchived: false, isPrivate: true, runtimeInstanceID: runtimeID, attachedWorkspaceIDs: [sampleWorkspace.key.objectID],
+            provenance: .init(providerID: provider), compatibility: compatible
+        )
+        var catalog = objects + [.workspace(sampleWorkspace), .timeline(shared), .timeline(hidden)]
+        if details == nil {
+            catalog.append(.runtime(extra))
+            if scope == .workspaces {
+                catalog.append(.timeline(NetworkTimelineRef(
+                    key: .init(objectID: UUID(), providerID: extra.key.providerID), title: "Prepare package",
+                    isArchived: false, isPrivate: false, runtimeInstanceID: extra.key.objectID,
+                    attachedWorkspaceIDs: [sampleWorkspace.key.objectID],
+                    provenance: extra.provenance, compatibility: compatible
+                )))
+            }
+        }
         let transport = FixtureNetworkTransport(objects: catalog, page: .init(entries: []))
         if silent { transport.silentProviders = ["worker-02"] }
-        return AnyView(NetworkPage(session: await Self.session(transport), timelines: .init(transport: transport),
-                                   reports: NetworkNodeReports(), dialogs: .init(), target: details?.key, open: { _ in }).environment(\.networkInspection, transport))
+        return AnyView(NetworkPage(session: await Self.session(transport), reports: .init(), dialogs: .init(),
+                                   target: details, open: { _ in }, scope: scope).environment(\.networkInspection, transport))
     }
 
     private static func sidebar(_ session: NetworkClientSession, transport: FixtureNetworkTransport) -> AnyView {

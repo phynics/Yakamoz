@@ -100,6 +100,23 @@ else
     "$mosquitto" -p "$port" >"$run/broker.log" 2>&1 &
 fi
 pids+=($!)
+if [[ "$transport" == mqtt ]]; then
+    # A cold Mosquitto launch can lose the race with the Node's first connect.
+    python3 - "$port" <<'PY'
+import socket, sys, time
+
+deadline = time.monotonic() + 10
+while True:
+    try:
+        with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=0.5):
+            break
+    except OSError:
+        if time.monotonic() >= deadline:
+            sys.exit("node-harness: private broker did not start; see broker.log")
+        time.sleep(0.05)
+PY
+    kill -0 "${pids[0]}" 2>/dev/null || die "the private broker exited; see broker.log"
+fi
 GNOSTIC_STATE_HOME="$run/state" "$work/gnostic-build/debug/gnostic" serve --config "$run/config.json" >"$run/node.log" 2>&1 &
 node_pid=$!
 pids+=("$node_pid")

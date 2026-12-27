@@ -67,7 +67,33 @@ public final class NetworkTimelineModel {
     /// `false` until one read succeeded. Before that, an empty history means nothing.
     public private(set) var hasLoadedHistory = false
     /// The message that the user did not send yet.
-    public var draft = ""
+    public var draft = "" {
+        didSet { if draft.isEmpty { resendWarning = nil } }
+    }
+    public private(set) var resendWarning: String?
+    public private(set) var lastContact: Date?
+    private var historyRevision = 0
+
+    /// A partial page cannot tell us the ordinal of the last Turn.
+    public var lastSeenTurn: String? {
+        let turns = history.turns
+        guard let last = turns.last else { return nil }
+        if history.hasOlder || turns.first?.answerIsCut == true {
+            return "Last seen at Turn \(last.id.prefix(8))."
+        }
+        return "Last seen at Turn \(turns.count)."
+    }
+
+    /// Always recheck the draft when a menu or button fires. Another pane may have edited it.
+    @discardableResult
+    public func prepareResend(_ id: String) -> Bool {
+        guard !isDetached, draft.isEmpty, let turn = turns.first(where: { $0.id == id }),
+              turn.phase == .ended(.cancelled), !turn.prompt.isEmpty else { return false }
+        draft = turn.prompt
+        resendWarning = "The first try may already have changed files."
+        return true
+    }
+
     /// Grows each time the user sends a message, so that the transcript can show it.
     public private(set) var sendCount = 0
     public var errorMessage: String? { actionError ?? historyError }
@@ -151,6 +177,13 @@ public final class NetworkTimelineModel {
 
     public var isBusy: Bool { !tasks.isEmpty }
 
+    /// A hold can end before discovery reattaches to a running Turn. Do not
+    /// let the absence of an observer make the Timeline look idle.
+    public var waitingForTurnStatus: Bool {
+        guard let latest = history.turns.last, latest.isRunning else { return false }
+        return tasks[latest.id] == nil && followed[latest.id]?.state.isFinished != true
+    }
+
     func followedWhileRunning(_ turnID: String) -> Bool { followed[turnID] != nil }
 
     func askedAt(_ permission: NetworkTurnPermission, in turnID: String) -> Date? {
@@ -213,9 +246,10 @@ public final class NetworkTimelineModel {
         observationGeneration += 1
         for id in followedOrder {
             guard let turn = followed[id], !turn.state.isFinished else { continue }
-            guard turn.sentPrompt == nil || turn.state.cursor > 0 else { continue }
             guard tasks[id] != nil || !turn.state.pendingPermissions.isEmpty else { continue }
-            followed[id]?.needsRunningCheck = true
+            // With no response yet there is no permission to revalidate. Stop the start
+            // attempts too, so reconnect can only observe what the holder actually recorded.
+            followed[id]?.needsRunningCheck = turn.sentPrompt == nil || turn.state.cursor > 0
             followed[id]?.waitingForReplay = true
             tasks.removeValue(forKey: id)?.cancel()
             followed[id]?.end = .observationLost(NetworkCallError(reasonCode: "providerOffline", isRetryable: true))
@@ -252,8 +286,16 @@ public final class NetworkTimelineModel {
 
     /// Reads what happened since the last read and keeps the older pages. It also follows a
     /// running Turn that was lost. Call it when the Timeline appears or comes back.
-    public func refresh() async {
-        await inOrder { await self.readLater(followsLostTurns: true) }
+    @discardableResult
+    public func refresh() async -> Bool {
+        var confirmed = false
+        await inOrder {
+            let before = self.historyRevision
+            let generation = self.observationGeneration
+            await self.readLater(followsLostTurns: true)
+            confirmed = generation == self.observationGeneration && self.historyRevision != before && self.historyError == nil
+        }
+        return confirmed
     }
 
     /// Reads what followed the last loaded entry, for example after a Turn ended.
@@ -328,11 +370,14 @@ public final class NetworkTimelineModel {
             update(&history, page)
             recorded.formUnion(observed)
             recorded.formUnion(page.entries.map(\.clientTurnID))
+            lastContact = .now
+            historyRevision += 1
             hasLoadedHistory = true
             historyError = nil
             return true
         } catch let error as NetworkCallError where error.reasonCode == "historyCursorInvalid" && anchor != .newest {
-            history = NetworkHistory()
+            // Replace only once the new page arrives. A second disconnect must leave
+            // the previous transcript readable, even though its cursor is stale.
             await readNewest()
             return false
         } catch {
@@ -344,7 +389,7 @@ public final class NetworkTimelineModel {
     private func follow(_ turn: NetworkHistoryTurn) {
         // A history read can end after `detach()`.
         guard tasks[turn.id] == nil, !isDetached, followed[turn.id]?.needsRunningCheck != true else { return }
-        start(turn.id, prompt: followed[turn.id]?.sentPrompt, shownPrompt: turn.prompt, startedAt: turn.timestamp)
+        start(turn.id, prompt: nil, shownPrompt: turn.prompt, startedAt: turn.timestamp)
     }
 
     // MARK: - Turns
@@ -352,7 +397,7 @@ public final class NetworkTimelineModel {
     /// Returns `false` and keeps the draft when it is too long.
     @discardableResult
     public func sendDraft() -> Bool {
-        guard send(draft) else { return false }
+        guard !waitingForTurnStatus, send(draft) else { return false }
         draft = ""
         return true
     }
@@ -375,8 +420,7 @@ public final class NetworkTimelineModel {
         return true
     }
 
-    /// Sends a refused Turn again, or looks for a lost one. Both use the same Turn ID, so
-    /// the Node never runs the work twice.
+    /// Only an explicit refusal allows another send. Checking a lost Turn is read-only.
     public func retry(_ turnID: String) {
         guard !isDetached, tasks[turnID] == nil, let turn = followed[turnID] else { return }
         if turn.needsRunningCheck {
@@ -395,8 +439,10 @@ public final class NetworkTimelineModel {
             for id in followedOrder where followed[id]?.previousID == turnID { followed[id]?.previousID = turn.previousID }
             sendCount += 1
             start(turnID, prompt: turn.prompt, shownPrompt: turn.prompt)
-        // The Node may never have received it, so send our own message again.
-        case .observationLost: start(turnID, prompt: turn.sentPrompt, shownPrompt: turn.prompt)
+        case .observationLost:
+            // Checking is read-only. With no update, even admission is uncertain.
+            if turn.state.cursor == 0 { Task { await self.refresh() } }
+            else { start(turnID, prompt: nil, shownPrompt: turn.prompt) }
         case .finished, .detached, nil: break
         }
     }
@@ -575,6 +621,7 @@ public final class NetworkTimelineModel {
     private func update(_ turnID: String, _ state: NetworkTurnState) async {
         guard !Task.isCancelled else { return }
         let isQuiet = followed[turnID]?.state == state && !state.isFinished
+        if !isQuiet { lastContact = .now }
         followed[turnID]?.state = state
         if let sent = answered[turnID] {
             answered[turnID] = sent.filter { id, _ in state.pendingPermissions.contains { $0.id == id } }

@@ -21,7 +21,7 @@ public enum NetworkChatNotice: Equatable {
 
     public init?(blocked: String?, quarantined: Bool, error: String?) {
         if let blocked { self = .locked(blocked) }
-        else if quarantined { self = .locked("The Node found a damaged journal for this Timeline. It is read-only.") }
+        else if quarantined { self = .locked("The holder found damaged history. This Timeline is read-only.") }
         else if let error { self = .action(error) }
         else { return nil }
     }

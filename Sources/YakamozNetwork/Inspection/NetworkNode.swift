@@ -22,14 +22,7 @@ public struct NetworkNode: Identifiable, Sendable {
     }
 
     public static func groups(in catalog: NetworkCatalogState) -> [Self] {
-        var identities: [String: Set<UUID>] = [:]
-        for runtime in catalog.runtimes.values {
-            if let id = runtime.provenance.nodeID { identities[runtime.key.providerID, default: []].insert(id) }
-        }
-        for timeline in catalog.timelines.values {
-            if let id = timeline.provenance.nodeID { identities[timeline.key.providerID, default: []].insert(id) }
-        }
-        let nodes = identities.compactMapValues { $0.count == 1 ? $0.first : nil }
+        let nodes = NetworkMachineNames(catalog).nodes
         let providers = Set(catalog.keys.map(\.providerID))
         let groups = Dictionary(grouping: providers) { nodes[$0].map(ID.node) ?? .provider($0) }
         let runtimes = catalog.sortedRuntimes

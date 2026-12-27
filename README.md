@@ -2,11 +2,16 @@
 
 A native macOS client for [Gnostic](https://github.com/phynics/Gnostic) networks. Yakamoz finds
 the Nodes on a Gnostic network, shows their Timelines, and runs Turns on them: with streamed answers,
-history, permission requests, and cancellation. It hosts nothing
-([ADR 0004](docs/adr/0004-yakamoz-is-a-gnostic-client.md)).
+history, permission requests, and cancellation. The app stays a client
+([ADR 0004](docs/adr/0004-yakamoz-is-a-gnostic-client.md)). It can supervise a separate Gnostic
+installation on this Mac.
 
 Yakamoz is a dev app, not a shipping product. Work is tracked as
 [GitHub issues](https://github.com/phynics/Yakamoz/issues).
+[ADR 0006](docs/adr/0006-timeline-hosting-by-platform.md) keeps the Mac service
+optional. A future iPhone target may host a foreground Node once Gnostic
+supports it. The [design decisions](docs/design/gnostic-contract-decisions.md)
+describe what still needs review and testing.
 
 ## Prerequisites
 
@@ -82,6 +87,22 @@ Yakamoz sends no username or password to Zenoh.
 Existing MQTT profiles keep their settings. To use MQTT (port 1883), run
 `gnostic config broker set --transport mqtt` on the Node and select MQTT in Yakamoz.
 
+**Keep Timelines on this Mac** is off by default. To serve work from this Mac, open
+**Settings → This Mac**. Choose a trusted installed `gnostic` executable matching the pinned
+release, its schema 2 JSON configuration and the folder you use for `GNOSTIC_STATE_HOME`.
+Use the same folder for every launch of that Node. The configuration determines what it
+shares and where. Use the same transport, host, port and namespace under **Network**.
+The service can keep running when you disconnect the client.
+
+Turn on the switch to start the service now and each time you launch Yakamoz. **Ready on
+this network** requires a startup report from Gnostic and one matching machine in discovery.
+If another process holds the state folder or a matching machine is visible, Yakamoz leaves
+it alone. Choose **Retry** when the conflict clears or after an unexpected exit.
+
+Closing a window leaves Gnostic running. Quitting Yakamoz or switching off supervision asks
+its own service to stop. This can interrupt local Turns. Journals stay in the state folder.
+No login item is installed. If Yakamoz crashes, a surviving service must be stopped separately.
+
 **Attention.** Press ⌘1 to review pending approvals, failed Turns and work in progress
 across connected Nodes, including Timelines you have never opened. Yakamoz checks for
 running Turns on connection and refresh, then checks periodically in case an event was
@@ -95,29 +116,38 @@ reports its decision. Decisions remain visible during this session.
 Choose **View → Group by Node** to organize Timelines by their host. Press ⌘F to filter
 this window by title, Runtime name, Node ID or Workspace path. Timelines waiting for approval stay visible.
 Runtime and Workspace matches open their details on the Network page.
-If a list fails, refresh with ⌘R. Each row shows the Runtime and current activity. The plus button creates a Timeline on a Runtime
+If a list fails, refresh with ⌘R. Each row shows the holder and current activity. The plus button creates a Timeline on a Runtime
 that you choose, in a scratch folder or in a project folder that the Node's operator allows. When
 the Node's answer is lost, the Timeline may exist all the same, and the sheet says so. The context
 menu of a Timeline renames it, or closes it in this app.
 
-**Turns.** A Turn belongs to its Node. It keeps running when you open another Timeline, quit, or
-lose the connection, and Yakamoz finds it again. You can type the next message while it runs, and
+**Turns.** A Turn belongs to its Node. A remote Turn can keep running when you change
+Timelines, quit or lose the connection. Yakamoz looks for it again. You can type the next message while it runs, and
 send it afterwards. A draft stays with its Timeline until you close the Timeline or quit. **Stop**
 asks the Node to cancel it. When the Runtime asks for permission, answer it in the transcript. When
 a lost connection swallows the answer, Yakamoz offers the request again. If a message was refused
-for a reason that can pass, such as a busy Timeline, **Try Again** sends the same Turn; if Yakamoz
-lost sight of a Turn, **Check Again** looks for it. Neither can run the work twice.
+for a temporary reason such as a busy Timeline, **Try Again** submits it again. If the reply
+gets lost, **Check Again** reads updates and history without submitting another prompt.
 
 **Images.** An image in an answer is shown as a link, and Yakamoz loads nothing until you open it. A
 remote Runtime could otherwise make this Mac send data to any server.
 
-**Workspaces.** The Workspaces menu of a Timeline attaches a Network workspace, or detaches it. The
-Runtime can then use its tools during Turns on this Timeline.
+**Timeline bar.** Open a part below the title to see the holder, Executor, starting Folder
+and attached Workspaces. The current protocol can omit the Folder and model destination.
+Use **+** to attach a Workspace or its menu to detach it. A Folder does not confine a shell.
+When a required part is unavailable, the Timeline goes **On hold**. Read loaded history and
+keep typing. Send stays off until the required parts and the current Turn can be checked.
 
-**Network.** Open Network with ⌘0 to see connection details, Turn counts and problems on
-each Node. Expand a Runtime to inspect its capabilities or create a Timeline on it. Expand
-a Workspace to see its access, tools and attached Timelines. Refresh reads the Nodes again.
-A Node that does not respond leaves the other cards usable.
+**Network.** Press ⌘0. **Machines** shows connection details, problems and the
+Timelines each machine holds. **Executors** and **Workspaces** show related
+Timelines. Expand an Executor to inspect its capabilities or create a Timeline
+on it. Expand a Workspace to see its access and tools. Refresh reads the
+machines again. A silent machine leaves the other cards usable.
+
+The current release cannot confirm a machine tier, a model destination,
+Executor capacity or live file locks. “Busy” applies to the machine. The
+Network page omits private Timeline titles. Gnostic 0.5 treats the private
+flag as a label and can still transmit those Timelines. Use a trusted network.
 
 **Inspector.** ⌘I toggles the Inspector. Status shows the active Timeline’s Session, journal,
 Runtime, Node and Workspaces. Events keeps the last 500 events in memory for this window.
@@ -126,7 +156,7 @@ whole network, select a row and use Copy JSON to copy its envelope and original 
 Events can be dropped, and a truncated payload can hide the Timeline ID.
 
 **Quick Open.** Press ⌘K for pending approvals, running Timelines and recent selections in this
-window. Type to find a Timeline, Runtime, Workspace, Attention or Network. Use ↑ and ↓ to
+window. Type to find a Timeline, Executor, Workspace, Attention or Network. Use ↑ and ↓ to
 choose, Return to open, Option-Return to open a Timeline beside the first pane, or Escape to cancel.
 
 **Limits.** One Turn runs at a time on a Timeline. The Node limits the length of a message. History
@@ -170,7 +200,7 @@ front window. Closing a Timeline removes it from every window that shares it.
 ## Where data is stored
 
 Timelines and their history stay on their Node. Yakamoz stores connection and notification
-preferences in `UserDefaults` and the MQTT password in a separate suite. If you opt in,
+preferences, local service choices and the three selected paths in `UserDefaults` and the MQTT password in a separate suite. If you opt in,
 macOS can retain notification text including Timeline and Runtime names.
 
 **⚠️ The password is stored in plain text**, in

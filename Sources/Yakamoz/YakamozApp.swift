@@ -34,7 +34,20 @@ enum YakamozMain {
     }
 }
 
+/// A window can close while a Turn is running. Only application termination
+/// ends supervision. No process identifiers survive the app.
+@MainActor
+private final class ServiceLifecycle: NSObject, NSApplicationDelegate {
+    weak var service: MacService?
+
+    func applicationWillTerminate(_ notification: Notification) {
+        service?.shutdown()
+    }
+}
+
 struct YakamozApp: App {
+    @NSApplicationDelegateAdaptor(ServiceLifecycle.self) private var lifecycle
+    private let service: MacService
     @AppStorage private var groupedByNode: Bool
     private let settings: NetworkSettings
     private let secrets: any SecretStoring
@@ -74,8 +87,14 @@ struct YakamozApp: App {
         )
         notifications = ApprovalNotifications(defaults: defaults, profile: profile, session: session, timelines: timelines)
 
-        // Begin observing transport events and connect if the pane is enabled.
-        Task { [session] in await session.start() }
+        service = MacService(defaults: defaults, session: session)
+        lifecycle.service = service
+
+        // Give discovery a chance to identify an existing Node before restoring the opt-in.
+        Task { [session, service] in
+            await session.start()
+            service.startIfEnabled()
+        }
     }
 
     var body: some Scene {
@@ -91,9 +110,20 @@ struct YakamozApp: App {
         .defaultSize(width: 1200, height: 820)
 
         Settings {
-            NetworkSettingsView(settings: settings, session: session, secrets: secrets)
-                .environment(\.approvalNotifications, notifications)
-                .frame(minWidth: 480, minHeight: 540)
+            TabView {
+                Tab("Network", systemImage: "network") {
+                    NetworkSettingsView(settings: settings, session: session, secrets: secrets)
+                        .environment(\.approvalNotifications, notifications)
+                }
+                Tab("This Mac", systemImage: "desktopcomputer") {
+                    MacServiceSettingsView(
+                        files: Bindable(service).files,
+                        enabled: Binding(get: { service.isEnabled }, set: service.setEnabled),
+                        status: service.status, retry: service.retry
+                    )
+                }
+            }
+            .frame(minWidth: 520, minHeight: 560)
         }
     }
 }

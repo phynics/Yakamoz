@@ -4,10 +4,8 @@ import YakamozNetwork
 /// Expanding a row never opens a retained session. It disappears with its advertisement.
 struct NetworkRuntimeRow: View {
     let runtime: NetworkRuntime
-    let timelines: [NetworkTimelineRef]
     let isUsable: Bool
     let dialogs: NetworkTimelineDialogs
-    let open: (NetworkObjectKey) -> Void
     @Binding var expanded: Bool
 
     var body: some View {
@@ -26,16 +24,15 @@ struct NetworkRuntimeRow: View {
                     Button("Copy Fingerprint") { copyNetworkValue(fingerprint) }.buttonStyle(.link)
                 }
                 TranscriptOutput(title: "Capabilities", content: runtime.rawCapabilitiesJSON)
-                if timelines.isEmpty { Text("No Timelines on this Runtime.").foregroundStyle(.secondary) }
-                ForEach(timelines) { timeline in
-                    Button(timeline.title) { open(timeline.key) }.buttonStyle(.link)
-                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 8)
         } label: {
             HStack {
-                Label(runtime.name, systemImage: "cpu")
+                VStack(alignment: .leading, spacing: 2) {
+                    Label(runtime.name, systemImage: "cpu")
+                    NetworkDestinationLabel()
+                }
                 Spacer()
                 Button("New Timeline…") { dialogs.create(on: runtime.key.objectID) }
                     .disabled(!isUsable)
@@ -46,8 +43,6 @@ struct NetworkRuntimeRow: View {
 
 struct NetworkWorkspaceDetails: View {
     let workspace: NetworkWorkspaceRef
-    let timelines: [NetworkTimelineRef]
-    let open: (NetworkObjectKey) -> Void
     @Binding var expanded: Bool
 
     var body: some View {
@@ -69,11 +64,6 @@ struct NetworkWorkspaceDetails: View {
                 Text("Tools").fontWeight(.medium)
                 ForEach(workspace.toolNames, id: \.self) { Label($0, systemImage: "wrench.and.screwdriver") }
                 if let note = workspace.toolsNote { Text(note).foregroundStyle(.secondary) }
-                Text("Attached Timelines").fontWeight(.medium)
-                if timelines.isEmpty { Text("No attached Timelines.").foregroundStyle(.secondary) }
-                ForEach(timelines) { timeline in
-                    Button(timeline.title) { open(timeline.key) }.buttonStyle(.link)
-                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 8)
