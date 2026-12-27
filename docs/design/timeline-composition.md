@@ -592,6 +592,8 @@ While it is away, the iPhone shows for a Timeline that the Mac took over: "Held 
 
 ## 8. Fork, copies, bring back and handover
 
+See the [Lineage plan](timeline-workbench/README.md) for the reader, reverse lookup, recovery tests and the archived V3 study.
+
 ### 8.1 Fork
 
 **Fork from Here…** on a Turn, or **Fork…** on a hold:
@@ -608,7 +610,7 @@ Not included Files on iPhone · Turn 15 · chat connections
 ```
 
 - The sheet also has **Held by**. A writing fork of a Git-backed Project gets its own worktree. Other Projects work as today.
-- A Turn whose result is not known can't be a starting point. The original does not change. Each links to the other.
+- A Turn whose result is not known can't be a starting point. The original stays unchanged. The new Timeline records the origin once. A reader finds reverse links on demand through authorized holders and shows where coverage is incomplete.
 - A fork needs no Errand, has no keeper and no seat, and starts without a chat connection.
 - `timeline.fork` creates a new key from a verified position, with an operation ID and an optional history grant. It records `timelineForked(operationID, sourceAnchor)`.
 - A history grant names the Span that may read and the highest position. The source checks it on every page. A link alone gives no access. A fork with a grant can read the Turns but does not remember them.
@@ -621,7 +623,7 @@ While the holder is away, only such a copy, on a reachable machine and authorize
 
 ### 8.3 Bring back
 
-**Bring Back to "Trip notes"…** lets the person pick a Turn of the fork and prepares text in the original's composer. `timeline.converge` checks the destination's head and Span, and records the selected positions as verified links. Nothing is sent, and joining files stays separate work.
+**Bring Back to "Trip notes"…** lets the person select a verified result of the fork. `timeline.converge` checks the destination's head and Span and records a single marker there. Two intentional returns after the same Turn need distinct previews and operation IDs. The editable handoff leaves the ordinary draft intact. Its initial text remains open (§14.6). Nothing is sent. Joining files stays separate work.
 
 ### 8.4 Handover to a new Timeline
 
