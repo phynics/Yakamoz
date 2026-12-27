@@ -80,6 +80,7 @@ public struct NetworkTimelineList: Sendable {
 
 /// What the Network sections show: Timelines first, then Runtimes and Workspaces.
 public struct NetworkSidebarContent: Equatable, Sendable {
+    private let machines: NetworkMachineNames
     public let timelines: [NetworkTimelineItem]
     public let runtimes: [NetworkRuntime]
     public let workspaces: [NetworkWorkspaceRef]
@@ -97,19 +98,16 @@ public struct NetworkSidebarContent: Equatable, Sendable {
         for object in offline.values { all.insert(object) }
 
         let offlineKeys = Set(offline.keys)
-        var knownNodes: [String: Set<UUID>] = [:]
-        for runtime in all.runtimes.values {
-            if let id = runtime.provenance.nodeID { knownNodes[runtime.key.providerID, default: []].insert(id) }
-        }
-        // Don't pick an arbitrary Runtime when a provider reports conflicting identities.
-        let nodes = knownNodes.compactMapValues { $0.count == 1 ? $0.first : nil }
+        let names = NetworkMachineNames(all)
+        machines = names
+        let nodes = names.nodes
         let nodeCount = Set(catalog.keys.map { nodes[$0.providerID]?.uuidString ?? $0.providerID }).count
         let conflicts = catalog.ambiguousTimelineIDs
         timelines = all.sortedTimelines.map { timeline in
             let runtime = all.runtime(for: timeline)
             let name = runtime?.name ?? "No Runtime"
             let node = timeline.provenance.nodeID ?? runtime?.provenance.nodeID ?? nodes[timeline.key.providerID]
-            let shortID = (node?.uuidString ?? timeline.key.providerID).prefix(8)
+            let shortID = names.name(timeline.key.providerID, node: node)
             var status = NetworkEntityStatus.of(timeline, isOffline: offlineKeys.contains(timeline.key))
             let isAmbiguous = conflicts.contains(timeline.key.objectID)
             if status == .live, isAmbiguous {
@@ -145,13 +143,15 @@ public struct NetworkSidebarContent: Equatable, Sendable {
         var results: [Match] = []
         for runtime in runtimes where !isOffline(runtime.key) {
             if runtime.name.localizedStandardContains(query) || runtime.provenance.nodeID?.uuidString.localizedStandardContains(query) == true {
-                results.append(Match(id: .runtime(runtime.key), title: runtime.name, detail: "Runtime", symbol: "cpu"))
+                let owner = machines.name(runtime.key.providerID, node: runtime.provenance.nodeID)
+                results.append(Match(id: .runtime(runtime.key), title: runtime.name, detail: "Executor · \(owner)", symbol: "cpu"))
             }
         }
         for workspace in workspaces where !isOffline(workspace.key) {
             if workspace.uri.localizedStandardContains(query) || workspace.displayName.localizedStandardContains(query) {
+                let owner = machines.name(workspace.key.providerID, node: workspace.provenance.nodeID)
                 results.append(Match(id: .workspace(workspace.key), title: workspace.displayName,
-                                     detail: "Workspace", symbol: "externaldrive"))
+                                     detail: "Workspace · \(owner)", symbol: "externaldrive"))
             }
         }
         return results

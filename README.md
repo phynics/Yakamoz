@@ -138,10 +138,16 @@ Use **+** to attach a Workspace or its menu to detach it. A Folder does not conf
 When a required part is unavailable, the Timeline goes **On hold**. Read loaded history and
 keep typing. Send stays off until the required parts and the current Turn can be checked.
 
-**Network.** Open Network with ⌘0 to see connection details, Turn counts and problems on
-each Node. Expand a Runtime to inspect its capabilities or create a Timeline on it. Expand
-a Workspace to see its access, tools and attached Timelines. Refresh reads the Nodes again.
-A Node that does not respond leaves the other cards usable.
+**Network.** Press ⌘0. **Machines** shows connection details, problems and the
+Timelines each machine holds. **Executors** and **Workspaces** show related
+Timelines. Expand an Executor to inspect its capabilities or create a Timeline
+on it. Expand a Workspace to see its access and tools. Refresh reads the
+machines again. A silent machine leaves the other cards usable.
+
+The current release cannot confirm a machine tier, a model destination,
+Executor capacity or live file locks. “Busy” applies to the machine. The
+Network page omits private Timeline titles. Gnostic 0.5 treats the private
+flag as a label and can still transmit those Timelines. Use a trusted network.
 
 **Inspector.** ⌘I toggles the Inspector. Status shows the active Timeline’s Session, journal,
 Runtime, Node and Workspaces. Events keeps the last 500 events in memory for this window.
@@ -150,7 +156,7 @@ whole network, select a row and use Copy JSON to copy its envelope and original 
 Events can be dropped, and a truncated payload can hide the Timeline ID.
 
 **Quick Open.** Press ⌘K for pending approvals, running Timelines and recent selections in this
-window. Type to find a Timeline, Runtime, Workspace, Attention or Network. Use ↑ and ↓ to
+window. Type to find a Timeline, Executor, Workspace, Attention or Network. Use ↑ and ↓ to
 choose, Return to open, Option-Return to open a Timeline beside the first pane, or Escape to cancel.
 
 **Limits.** One Turn runs at a time on a Timeline. The Node limits the length of a message. History

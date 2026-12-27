@@ -227,8 +227,17 @@ list, which would replace most of this.
 The page ([#82](https://github.com/phynics/Yakamoz/issues/82), [#83](https://github.com/phynics/Yakamoz/issues/83)) shows the connection with Refresh, Reconnect and Settings, and one block
 for each Node. It loads when it opens and on Refresh, and does not poll.
 
-- A Node shows its ID (short, with Copy), its running and completed Turns, and its Runtimes,
-  Timelines and Workspaces. When it runs more Turns than Yakamoz follows, it says so.
+- [#119](https://github.com/phynics/Yakamoz/issues/119) adds **Machines**,
+  **Executors** and **Workspaces**. A machine shows its ID with Copy, its
+  connection status, and visible resources. Use “Busy” until Gnostic
+  explicitly authorizes counts. Keep undeclared tiers unspecified.
+- A resource link from the composition bar or Quick Open selects the
+  matching view and opens that exact provider's disclosure. Keep listed
+  Timelines when their advertisement disappears. Exclude private titles from
+  these lists. Ambiguous Workspace references cannot establish an attachment.
+- Treat attachment and Executor relationships as configuration. Capacity,
+  current readers and writers, locks, and model destination still need
+  declarations from Gnostic. Explain shared namespace visibility.
 - A Runtime has **New Timeline…** and opens to its version, health, launch fingerprint and raw
   capabilities.
 - A Workspace opens to its access, status, URI, tools and the Timelines that have it. It cannot be

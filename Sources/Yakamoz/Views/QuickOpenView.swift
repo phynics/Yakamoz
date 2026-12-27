@@ -20,7 +20,7 @@ struct QuickOpenView: View {
         return VStack(spacing: 0) {
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Find a Timeline, Runtime, Workspace or page", text: $query)
+                TextField("Find a Timeline, Executor, Workspace or page", text: $query)
                     .accessibilityLabel("Quick Open")
                     .textFieldStyle(.plain)
                     .font(.title3)

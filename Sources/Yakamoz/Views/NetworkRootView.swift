@@ -29,6 +29,8 @@ struct NetworkRootView: View {
     @State private var detailWidth: CGFloat = 0
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var filterRequest: UUID?
+    @State private var holderTarget: NetworkObjectKey?
+    @State private var revealRequest = 0
     @State private var previous: NetworkObjectKey?
     @State private var focusRequest: UUID?
     @State private var scroll = ScrollPosition(idType: String.self)
@@ -41,7 +43,19 @@ struct NetworkRootView: View {
 
     private func select(_ value: NetworkSidebarSelection?) {
         if value != nil { restoration.cancel() }
+        holderTarget = nil
+        if value == .network || value == panes.first { revealRequest += 1 }
         panes.select(value)
+    }
+
+    private func follow(_ item: NetworkSidebarSelection) {
+        guard case let .timeline(key) = item, !session.ambiguousTimelineIDs.contains(key.objectID) else {
+            select(item)
+            return
+        }
+        restoration.cancel()
+        panes.follow(item)
+        if panes.active == .first { holderTarget = nil }
     }
 
     private func openBeside(_ key: NetworkObjectKey) {
@@ -105,7 +119,8 @@ struct NetworkRootView: View {
             selection: selection, pane: pane, split: panes.second != nil, activate: { panes.activate(pane) },
             scroll: pane == .first ? $scroll : $secondScroll,
             focusRequest: pane == .first ? $focusRequest : $secondFocus,
-            previous: previous, attention: attention
+            previous: previous, attention: attention, holderTarget: $holderTarget,
+            revealRequest: revealRequest, follow: follow
         )
     }
 
@@ -176,7 +191,7 @@ struct NetworkRootView: View {
         .sheet(isPresented: $quickOpen) {
             QuickOpenView(session: session, timelines: timelines, recent: recent, primary: panes.primaryTimeline) { item, beside in
                 if beside, case let .timeline(key) = item { openBeside(key) }
-                else { select(item) }
+                else { follow(item) }
             }
         }
         .inspector(isPresented: $inspectorOpen) {
@@ -299,6 +314,9 @@ struct NetworkDetailView: View {
     @Binding var focusRequest: UUID?
     let previous: NetworkObjectKey?
     let attention: NetworkAttention
+    @Binding var holderTarget: NetworkObjectKey?
+    let revealRequest: Int
+    let follow: (NetworkSidebarSelection) -> Void
     @Environment(\.networkWorkspaceController) private var workspaceController
 
     private var coverage: NetworkAttentionCoverage {
@@ -312,8 +330,10 @@ struct NetworkDetailView: View {
         let openTimeline: (NetworkObjectKey) -> Void = { selection = .timeline($0) }
         switch network {
         case .network, .runtime, .workspace:
-            NetworkPage(session: session, timelines: timelines, reports: reports, dialogs: dialogs,
-                        target: network.key, open: openTimeline)
+            NetworkPage(session: session, reports: reports, dialogs: dialogs,
+                        target: network == .network ? holderTarget.map(NetworkSidebarSelection.timeline) : network,
+                        revealRequest: revealRequest, clearTarget: { selection = .network },
+                        open: { follow(.timeline($0)) })
         case .attention:
             NetworkAttentionView(page: attention, coverage: coverage, back: previous.map { key in
                 { openTimeline(session.currentKey(for: key)) }
@@ -338,6 +358,7 @@ struct NetworkDetailView: View {
                         create: { dialogs.create() },
                         show: { target in
                             selection = target
+                            if target == .network { holderTarget = key }
                         },
                         focusRequest: $focusRequest, scroll: $scroll
                     )

@@ -233,9 +233,9 @@ public extension NetworkProvenance {
 }
 
 public extension NetworkCatalogState {
-    /// Timelines that list `workspace` among their attached workspace ids.
+    /// Visible Timelines whose attachment resolves to this specific provider.
     func timelines(attachedTo workspace: NetworkWorkspaceRef) -> [NetworkTimelineRef] {
-        sortedTimelines.filter { $0.attachedWorkspaceIDs.contains(workspace.key.objectID) }
+        NetworkInventory(self).timelines(attachedTo: workspace)
     }
 
     /// A matching route cannot override a contradiction in the stable Node identities.
