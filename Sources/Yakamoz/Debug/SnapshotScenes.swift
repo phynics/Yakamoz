@@ -222,6 +222,9 @@ struct SnapshotScene {
         },
         SnapshotScene(name: "inspector-status", size: CGSize(width: 360, height: 640)) { await inspector(.status) },
         SnapshotScene(name: "inspector-events", size: CGSize(width: 360, height: 640)) { await inspector(.events) },
+        SnapshotScene(name: "inspector-network-events", size: CGSize(width: 360, height: 640)) {
+            await inspector(.events, network: true)
+        },
     ]
 
     // MARK: - Fixtures
@@ -340,7 +343,7 @@ struct SnapshotScene {
         }.environment(\.networkWorkspaceController, NetworkWorkspaceController(transport: left)))
     }
 
-    private static func inspector(_ tab: InspectorTab) async -> AnyView {
+    private static func inspector(_ tab: InspectorTab, network: Bool = false) async -> AnyView {
         let session = await Self.session(running)
         let log = NetworkWireLog()
         log.scope = .timeline(timelineKey.objectID)
@@ -348,9 +351,15 @@ struct SnapshotScene {
             log.append(.init(kind: "channel", sourceID: provider, channelID: "me.atkn.gnostic.turn.update",
                              payload: "{\"privateData\":{\"timelineID\":\"\(timelineKey.objectID)\",\"sequence\":\(n)}}"))
         }
+        log.append(.init(kind: "advertise", sourceID: provider, objectType: "me.atkn.gnostic.RuntimeInstance", payload: "{}"))
         log.isPaused = true
-        return AnyView(NetworkInspectorView(timeline: NetworkSidebarContent(catalog: session.catalog).timelines.first,
-                                             session: session, transport: running, log: log, tab: .constant(tab), selection: 5))
+        let timeline = network ? nil : NetworkSidebarContent(catalog: session.catalog).timelines.first
+        return AnyView(NetworkInspectorView(timeline: timeline, session: session, transport: running,
+                                           log: log, tab: .constant(tab), selection: 5)
+            .onAppear {
+                // Leaving a Timeline widens the scope after the page changes (#135).
+                if network { log.scope = .everything }
+            })
     }
 
     private static func network(

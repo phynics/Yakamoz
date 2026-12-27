@@ -118,6 +118,9 @@ struct NetworkInspectorView: View {
                 }
                 .tag(row.id)
             }
+            // A new scope replaces the event set. Diffing a Timeline's rows against
+            // the whole network can reenter AppKit's row measurement during navigation.
+            .id(log.scope)
             .frame(minHeight: 120)
             if let row = rows.first(where: { $0.id == selection }) {
                 ScrollView {
