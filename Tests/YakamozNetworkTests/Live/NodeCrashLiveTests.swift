@@ -93,4 +93,96 @@ struct NodeCrashLiveTests {
         #expect(model.turns.count == 2)
         await session.stop()
     }
+
+    @Test
+    func supervisedHolderReturnsWithHistoryAndLeavesAnIndependentServiceAlone() async throws {
+        try writeConfig()
+        let env = ProcessInfo.processInfo.environment
+        let files = MacServiceFiles(
+            executable: URL(fileURLWithPath: try #require(env["YAKAMOZ_E2E_GNOSTIC"])),
+            manifest: folder.appendingPathComponent("config.json"),
+            stateFolder: folder.appendingPathComponent("state")
+        )
+        var configuration = HarnessNode.configuration()
+        configuration.namespace = namespace
+        configuration.identity = "supervisor"
+        let local = NetworkClientSession(configuration: configuration, transport: LiveGnosticClientTransport())
+        configuration.identity = "visitor"
+        let client = LiveGnosticClientTransport()
+        let visitor = NetworkClientSession(configuration: configuration, transport: client)
+        let defaults = TestDefaults.make()
+        let mac = MacService(defaults: defaults, session: local)
+        defer { mac.shutdown() }
+        mac.files = files
+        mac.startIfEnabled()
+        #expect(mac.status == .off)
+        await local.start()
+        mac.setEnabled(true)
+        mac.setEnabled(true)
+        await visitor.start()
+        let id = HarnessNode.fixtureTimelineID
+        try await eventually("supervised Node discovered by both clients", limit: .seconds(30)) {
+            mac.status == .ready && visitor.timeline(id: id) != nil
+        }
+        let timeline = try #require(visitor.timeline(id: id))
+        visitor.openSession(timeline.key)
+        let model = NetworkTimelineModel(timelineID: id, transport: client)
+        defer { model.detach() }
+        #expect(await model.refresh())
+        #expect(model.send("remember me"))
+        try await eventually("committed response", limit: .seconds(30)) {
+            model.history.turns.last?.outcome == .completed && !model.isBusy
+        }
+        let first = try #require(model.turns.first)
+        model.draft = "stay here"
+        mac.setEnabled(false)
+        try await eventually("idle holder gone", limit: .seconds(65)) {
+            mac.status == .off && !visitor.isLive(timeline.key) && local.catalog.isEmpty
+        }
+        #expect(visitor.composition(of: timeline, in: NetworkCompositionCatalog(visitor.catalog)).hold == .holder)
+        #expect(model.turns.map(\.id) == [first.id])
+        #expect(model.draft == "stay here")
+        model.draft += " while away"
+
+        mac.setEnabled(true)
+        try await eventually("restored holder", limit: .seconds(30)) {
+            mac.status == .ready && visitor.timeline(id: id) != nil
+        }
+        #expect(await model.refresh())
+        #expect(model.draft == "stay here while away")
+        #expect(model.sendCount == 1)
+        let restored = NetworkTimelineModel(timelineID: id, transport: client)
+        #expect(await restored.refresh())
+        #expect(restored.turns.map(\.id) == [first.id])
+        #expect(restored.turns.first?.prompt == "remember me")
+        #expect(restored.turns.first?.phase == .ended(.completed))
+        mac.shutdown()
+        try await eventually("quit stops owned service", limit: .seconds(20)) { mac.status == .off }
+        await visitor.stop()
+        await local.stop()
+
+        let independent = try startNode()
+        defer {
+            if independent.isRunning {
+                independent.terminate()
+                independent.waitUntilExit()
+            }
+            try? FileManager.default.removeItem(at: folder)
+        }
+        try await eventually("independent service holds state lock", limit: .seconds(20)) {
+            do { _ = try MacServiceProcess.inspect(files); return false }
+            catch { return error as? MacService.Failure == .inUse }
+        }
+        let reopened = MacService(defaults: defaults, session: local)
+        defer { reopened.shutdown() }
+        reopened.startIfEnabled()
+        try await eventually("decline to adopt the independent service") { reopened.status == .failed(.inUse) }
+        reopened.setEnabled(false)
+        #expect(independent.isRunning)
+        await visitor.start()
+        try await eventually("independent service still usable", limit: .seconds(30)) { visitor.timeline(id: id) != nil }
+        #expect(await restored.refresh())
+        #expect(restored.turns.map(\.id) == [first.id])
+        await visitor.stop()
+    }
 }

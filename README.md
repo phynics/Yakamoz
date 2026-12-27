@@ -87,6 +87,22 @@ Yakamoz sends no username or password to Zenoh.
 Existing MQTT profiles keep their settings. To use MQTT (port 1883), run
 `gnostic config broker set --transport mqtt` on the Node and select MQTT in Yakamoz.
 
+**Keep Timelines on this Mac** is off by default. To serve work from this Mac, open
+**Settings → This Mac**. Choose a trusted installed `gnostic` executable matching the pinned
+release, its schema 2 JSON configuration and the folder you use for `GNOSTIC_STATE_HOME`.
+Use the same folder for every launch of that Node. The configuration determines what it
+shares and where. Use the same transport, host, port and namespace under **Network**.
+The service can keep running when you disconnect the client.
+
+Turn on the switch to start the service now and each time you launch Yakamoz. **Ready on
+this network** requires a startup report from Gnostic and one matching machine in discovery.
+If another process holds the state folder or a matching machine is visible, Yakamoz leaves
+it alone. Choose **Retry** when the conflict clears or after an unexpected exit.
+
+Closing a window leaves Gnostic running. Quitting Yakamoz or switching off supervision asks
+its own service to stop. This can interrupt local Turns. Journals stay in the state folder.
+No login item is installed. If Yakamoz crashes, a surviving service must be stopped separately.
+
 **Attention.** Press ⌘1 to review pending approvals, failed Turns and work in progress
 across connected Nodes, including Timelines you have never opened. Yakamoz checks for
 running Turns on connection and refresh, then checks periodically in case an event was
@@ -178,7 +194,7 @@ front window. Closing a Timeline removes it from every window that shares it.
 ## Where data is stored
 
 Timelines and their history stay on their Node. Yakamoz stores connection and notification
-preferences in `UserDefaults` and the MQTT password in a separate suite. If you opt in,
+preferences, local service choices and the three selected paths in `UserDefaults` and the MQTT password in a separate suite. If you opt in,
 macOS can retain notification text including Timeline and Runtime names.
 
 **⚠️ The password is stored in plain text**, in

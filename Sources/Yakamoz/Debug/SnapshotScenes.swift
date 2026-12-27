@@ -13,6 +13,10 @@ struct SnapshotScene {
         SnapshotScene(name: "settings-mqtt", size: CGSize(width: 520, height: 740)) { await settings(.mqtt) },
         SnapshotScene(name: "settings-zenoh", size: CGSize(width: 520, height: 580)) { await settings(.zenoh) },
         SnapshotScene(name: "settings-off", size: CGSize(width: 520, height: 580)) { await settings(.preferred, enabled: false) },
+        SnapshotScene(name: "this-mac-off", size: CGSize(width: 520, height: 560)) { macSettings(.off) },
+        SnapshotScene(name: "this-mac-ready", size: CGSize(width: 520, height: 560)) { macSettings(.ready) },
+        SnapshotScene(name: "this-mac-in-use", size: CGSize(width: 520, height: 560)) { macSettings(.failed(.inUse)) },
+        SnapshotScene(name: "this-mac-exit", size: CGSize(width: 520, height: 560)) { macSettings(.failed(.exited(1))) },
         SnapshotScene(name: "welcome-zenoh") {
             AnyView(NetworkWelcomeView(session: offline))
         },
@@ -223,6 +227,18 @@ struct SnapshotScene {
         let session = NetworkClientSession(configuration: settings.configuration(secrets: secrets), transport: running)
         await session.start()
         return AnyView(NetworkSettingsView(settings: settings, session: session, secrets: secrets))
+    }
+
+    private static func macSettings(_ status: MacService.Status) -> AnyView {
+        let choices = MacServiceFiles(
+            executable: URL(fileURLWithPath: "/opt/homebrew/bin/gnostic"),
+            manifest: URL(fileURLWithPath: "/Users/demo/.gnostic/config.json"),
+            stateFolder: URL(fileURLWithPath: "/Users/demo/Library/Application Support/Gnostic/Work")
+        )
+        return AnyView(MacServiceSettingsView(
+            files: .constant(status == .off ? .init() : choices), enabled: .constant(status != .off),
+            status: status, retry: {}
+        ))
     }
 
     private static func composer(_ text: String, reason: String?) -> AnyView {
