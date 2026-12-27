@@ -46,7 +46,8 @@ struct SnapshotScene {
             return AnyView(List {
                 if let item = items.first {
                     ForEach(activities.indices, id: \.self) { i in
-                        NetworkTimelineRow(item: item, activity: activities[i], startedAt: .now.addingTimeInterval(-60))
+                        NetworkTimelineRow(item: item, activity: activities[i], startedAt: .now.addingTimeInterval(-60),
+                                           parts: NetworkCompositionCatalog(session.catalog).composition(of: item.timeline, online: i != 1))
                     }
                 }
             }.listStyle(.sidebar))

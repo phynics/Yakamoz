@@ -100,7 +100,7 @@ reports its decision. Decisions remain visible during this session.
 Choose **View → Group by Node** to organize Timelines by their host. Press ⌘F to filter
 this window by title, Runtime name, Node ID or Workspace path. Timelines waiting for approval stay visible.
 Runtime and Workspace matches open their details on the Network page.
-If a list fails, refresh with ⌘R. Each row shows the Runtime and current activity. The plus button creates a Timeline on a Runtime
+If a list fails, refresh with ⌘R. Each row shows the holder and current activity. The plus button creates a Timeline on a Runtime
 that you choose, in a scratch folder or in a project folder that the Node's operator allows. When
 the Node's answer is lost, the Timeline may exist all the same, and the sheet says so. The context
 menu of a Timeline renames it, or closes it in this app.

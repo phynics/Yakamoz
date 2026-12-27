@@ -238,9 +238,13 @@ public extension NetworkCatalogState {
         sortedTimelines.filter { $0.attachedWorkspaceIDs.contains(workspace.key.objectID) }
     }
 
-    /// The Runtime a timeline is attached to, when it is listed under the same provider.
+    /// A matching route cannot override a contradiction in the stable Node identities.
     func runtime(for timeline: NetworkTimelineRef) -> NetworkRuntime? {
-        guard let runtimeID = timeline.runtimeInstanceID else { return nil }
-        return runtimes[NetworkObjectKey(objectID: runtimeID, providerID: timeline.key.providerID)]
+        guard let runtimeID = timeline.runtimeInstanceID,
+              let runtime = runtimes[NetworkObjectKey(objectID: runtimeID, providerID: timeline.key.providerID)]
+        else { return nil }
+        if let holder = timeline.provenance.nodeID, let executor = runtime.provenance.nodeID,
+           holder != executor { return nil }
+        return runtime
     }
 }

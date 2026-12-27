@@ -38,16 +38,20 @@ struct NetworkWorkspaceMenu: View {
             || session.catalog.timelines[timelineKey]?.compatibility.isCompatible != true
     }
 
+    private func canConfirm(_ workspace: NetworkWorkspaceRef) -> Bool {
+        !isDisabled && content.canConfirm(workspace) && controller.canAttach(workspaceID: workspace.key.objectID)
+    }
+
     private var content: NetworkWorkspaceMenuContent {
         NetworkWorkspaceMenuContent(catalog: session.catalog, attachedIDs: attachedIDs)
     }
 
-    /// Both menus present the same actions. The toolbar owns the confirmation
+    /// Both menus present the same actions. The bar owns the confirmation
     /// dialog so it can present in the window even after the menu bar closes.
     @ViewBuilder
     var items: some View {
         if !session.catalog.isAdvertised(timelineKey) {
-            Text("Workspaces on other Nodes require this Timeline to be advertised.")
+            Text("Workspaces on other machines require this Timeline to be advertised.")
         }
         if content.attached.isEmpty, content.available.isEmpty {
             Text("No network workspaces advertised")
@@ -60,17 +64,10 @@ struct NetworkWorkspaceMenu: View {
                             Text(trustLevel.displayName)
                             if let item = workspace.workspace { tools(item) }
                         } else {
-                            Text("Not on the network now")
+                            Text(workspace.isAmbiguous ? "Several machines offer this Workspace ID." : "Not on the network now")
                             Text("ID \(workspace.id.uuidString.lowercased())")
                         }
-                        Button("Detach", role: .destructive) {
-                            Task {
-                                await controller.detach(
-                                    workspaceID: workspace.id, from: timelineKey.objectID,
-                                    name: workspace.workspace?.displayName
-                                )
-                            }
-                        }
+                        detachButton(workspace.id, name: workspace.workspace?.displayName)
                     }
                 }
             }
@@ -87,6 +84,14 @@ struct NetworkWorkspaceMenu: View {
         }
     }
 
+    func detachButton(_ id: UUID, name: String?) -> some View {
+        Button("Detach", role: .destructive) {
+            guard !isDisabled, attachedIDs.contains(id) else { return }
+            Task { await controller.detach(workspaceID: id, from: timelineKey.objectID, name: name) }
+        }
+        .disabled(isDisabled)
+    }
+
     var body: some View {
         let content = content
         Menu {
@@ -96,15 +101,17 @@ struct NetworkWorkspaceMenu: View {
                 ProgressView()
                     .controlSize(.small)
             } else {
-                Label(content.label, systemImage: "externaldrive.connected.to.line.below")
-                    .labelStyle(.titleAndIcon)
+                if let plus = NSImage(systemSymbolName: "plus", accessibilityDescription: "Attach Workspace") {
+                    Image(nsImage: plus)
+                } else {
+                    Text("Attach Workspace…")
+                }
             }
         }
+        .menuIndicator(.hidden)
         .disabled(isDisabled)
-        .help(content.attached.isEmpty
-            ? "Attach a network workspace to this timeline"
-            : "\(content.attached.count) network workspace\(content.attached.count == 1 ? "" : "s") attached")
-        .accessibilityLabel("Network Workspaces")
+        .help(isDisabled ? "Workspace changes are unavailable." : "Attach Workspace…")
+        .accessibilityLabel("Attach Workspace")
         .task(id: content.refreshKey) {
             await controller.refreshStatuses(workspaceIDs: content.refreshKey.map(\.key.objectID))
         }
@@ -120,19 +127,23 @@ struct NetworkWorkspaceMenu: View {
                 Button("Attach") {
                     pendingAttach = nil
                     Task {
+                        guard canConfirm(workspace) else { return }
                         await controller.attach(
                             workspaceID: workspace.key.objectID, to: timelineKey.objectID,
                             name: workspace.displayName
                         )
                     }
                 }
+                .disabled(!canConfirm(workspace))
             }
             Button("Cancel", role: .cancel) {
                 pendingAttach = nil
             }
         } message: {
-            if let workspace = pendingAttach {
-                Text("The remote Runtime will be able to use its tools (\(workspace.trustLevel.displayName.lowercased())) during turns on this timeline.")
+            if let workspace = pendingAttach, !canConfirm(workspace) {
+                Text("The Workspace or its availability changed. Reopen the menu to check it again.")
+            } else if let workspace = pendingAttach {
+                Text("The Executor will be able to use its tools (\(workspace.trustLevel.displayName.lowercased())) during turns on this timeline.")
             }
         }
         .errorAlert("\(controller.failure(on: timelineKey.objectID)?.title ?? "")", message: Binding(
@@ -155,6 +166,7 @@ struct NetworkWorkspaceMenu: View {
             Button("Attach \(workspace.displayName)…") {
                 pendingAttach = workspace
             }
+            .disabled(!canConfirm(workspace))
         case let .unavailable(reason):
             Button("\(workspace.displayName) — \(reason)") {}
                 .disabled(true)

@@ -44,6 +44,46 @@ struct NetworkClientSessionTests {
         }
     }
 
+    @Test func holderSurvivesAnAdvertisementLossAndUsesItsStableNameAfterAProviderRestart() async throws {
+        let transport = FakeGnosticTransport()
+        let session = makeSession(transport: transport)
+        let node = UUID()
+        let id = UUID()
+        let runtimeID = UUID()
+        func runtime(_ provider: String) -> NetworkRuntime {
+            TestEntities.runtime(key: TestEntities.key(runtimeID, provider: provider), name: "Ada", nodeID: node)
+        }
+        func item(_ provider: String) -> NetworkTimelineRef {
+            TestEntities.timeline(key: TestEntities.key(id, provider: provider), title: "Draft", runtimeInstanceID: runtimeID)
+        }
+        func parts(_ provider: String) -> NetworkTimelineComposition {
+            session.composition(of: item(provider), in: NetworkCompositionCatalog(session.catalog))
+        }
+        await session.start()
+        await transport.emit(.discovered(.runtime(runtime("old"))))
+        await transport.emit(.discovered(.timeline(item("old"))))
+        try await eventually("listed") { session.isLive(item("old").key) && session.hasCompletedDiscovery }
+        session.openSession(item("old").key)
+        await session.ingest(.deadvertised(item("old").key))
+        #expect(parts("old").hold == nil)
+        await session.ingest(.providerEvicted(providerID: "old"))
+        #expect(parts("old").hold == .holder)
+        #expect(parts("old").holder == String(node.uuidString.prefix(8)))
+        await transport.setList(.success([item("new")]), for: "new")
+        await transport.gateNextList()
+        await session.ingest(.discovered(.runtime(runtime("new"))))
+        let deadline = ContinuousClock.now + .seconds(5)
+        while await transport.listRequests.last?.providerID != "new", ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(parts("new").hold == .checking)
+        await transport.releaseList()
+        try await eventually("returned") { session.currentKey(for: item("old").key) == item("new").key }
+        #expect(parts("new").holder == String(node.uuidString.prefix(8)))
+        #expect(parts("new").hold == nil)
+        await session.stop()
+    }
+
     @Test func restorationWaitsForTheLastList() async throws {
         let transport = FakeGnosticTransport()
         let session = makeSession(transport: transport)
@@ -52,7 +92,9 @@ struct NetworkClientSessionTests {
         await transport.setList(.success([timeline]), for: runtime.key.providerID)
         await transport.gateNextList()
         await session.start()
-        await session.ingest(.discovered(.runtime(runtime)))
+        // Connect queues a catalog reset. Deliver the advertisement behind it, as on the wire.
+        await transport.emit(.discovered(.runtime(runtime)))
+        try await eventually("Runtime before the list") { session.isLive(runtime.key) }
         #expect(!session.hasCompletedDiscovery)
         let deadline = ContinuousClock.now + .seconds(5)
         while await transport.listRequests.isEmpty, ContinuousClock.now < deadline {

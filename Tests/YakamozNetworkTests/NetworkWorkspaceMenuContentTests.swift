@@ -29,16 +29,30 @@ struct NetworkWorkspaceMenuContentTests {
         #expect(content.label == "2 Workspaces")
     }
 
-    @Test func `an attached Workspace that two providers offer is one entry`() {
+    @Test func `an attached Workspace that two providers offer stays unresolved`() {
         let copy = TestEntities.workspace(
-            key: TestEntities.key(present.key.objectID, provider: "provider.two"), uri: present.uri
+            key: TestEntities.key(present.key.objectID, provider: "provider.two"), uri: "file:///other/name"
         )
         let content = NetworkWorkspaceMenuContent(
             catalog: catalog(present, copy), attachedIDs: [present.key.objectID]
         )
         #expect(content.attached.map(\.id) == [present.key.objectID])
         #expect(content.available.isEmpty)
-        #expect(content.label == "app")
+        #expect(content.attached.first?.workspace == nil)
+        #expect(content.attached.first?.isAmbiguous == true)
+        #expect(content.label == "Ambiguous Workspace")
+    }
+
+    @Test func approvalDoesNotFollowAReplacementOrAnAmbiguousOwner() {
+        let next = TestEntities.workspace(
+            key: TestEntities.key(present.key.objectID, provider: "new"), uri: present.uri
+        )
+        let changed = TestEntities.workspace(key: present.key, uri: "file:///other")
+        let first = NetworkWorkspaceMenuContent(catalog: catalog(present), attachedIDs: [])
+        #expect(first.canConfirm(present))
+        for current in [catalog(next), catalog(present, next), catalog(changed), catalog()] {
+            #expect(!NetworkWorkspaceMenuContent(catalog: current, attachedIDs: []).canConfirm(present))
+        }
     }
 
     @Test func `a new status of a Workspace asks for a refresh`() {
