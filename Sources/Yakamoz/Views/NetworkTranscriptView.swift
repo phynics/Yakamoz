@@ -12,10 +12,34 @@ struct NetworkTranscriptView: View {
     let model: NetworkTimelineModel
     let isOnline: Bool
     let canSend: Bool
-    /// Follows the first visible Turn, which then keeps its place when older ones appear above it.
-    @Binding var position: ScrollPosition
+    @Binding var reading: NetworkPanes.Position
+    @State private var position: ScrollPosition
+    @State private var scrolling = false
+    @State private var firstVisible: String?
+
+    private struct Viewport: Equatable {
+        let visible: CGRect
+        let content: CGSize
+        var atBottom: Bool { content.height - visible.maxY < 2 }
+    }
+
+    init(model: NetworkTimelineModel, isOnline: Bool, canSend: Bool, reading: Binding<NetworkPanes.Position>) {
+        self.model = model
+        self.isOnline = isOnline
+        self.canSend = canSend
+        _reading = reading
+        switch reading.wrappedValue {
+        case .latest: _position = State(initialValue: ScrollPosition(idType: String.self))
+        case let .turn(id): _position = State(initialValue: ScrollPosition(id: id, anchor: .top))
+        }
+    }
+
+    private func pin(_ id: String?) {
+        if let id, reading != .turn(id) { reading = .turn(id) }
+    }
 
     var body: some View {
+        let turns = model.turns
         ScrollView {
             VStack(spacing: 20) {
                 // Outside the target layout: as the first target, it would keep the place itself.
@@ -25,8 +49,9 @@ struct NetworkTranscriptView: View {
                         .disabled(!isOnline || model.isLoadingHistory)
                 }
                 LazyVStack(alignment: .leading, spacing: 20) {
-                    ForEach(model.turns) { turn in
-                        NetworkTurnView(turn: turn, model: model, isOnline: isOnline, canSend: canSend)
+                    ForEach(turns) { turn in
+                        NetworkTurnView(turn: turn, model: model, isOnline: isOnline, canSend: canSend,
+                                        isLatest: turn.id == turns.last?.id)
                     }
                 }
                 .scrollTargetLayout()
@@ -36,17 +61,74 @@ struct NetworkTranscriptView: View {
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity)
         }
-        .defaultScrollAnchor(.bottom)
+        .defaultScrollAnchor(.bottom, for: .alignment)
+        .defaultScrollAnchor(reading == .latest ? .bottom : .top, for: .initialOffset)
+        .defaultScrollAnchor(reading == .latest ? .bottom : .top, for: .sizeChanges)
         .scrollPosition($position)
-        // At the bottom, follow the answer that grows and not the first visible Turn.
-        .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.visibleRect.maxY < 2 } action: { _, isAtBottom in
-            if isAtBottom { position.scrollTo(edge: .bottom) }
+        .onScrollPhaseChange { _, phase in
+            scrolling = phase == .interacting || phase == .decelerating
         }
-        .onChange(of: model.sendCount) { position.scrollTo(edge: .bottom) }
+        .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { ids in
+            let visible = Set(ids)
+            firstVisible = turns.first { visible.contains($0.id) }?.id
+            // Visibility can arrive one layout pass after the offset change.
+            // Use the new top Turn even for a scroll initiated by VoiceOver.
+            if reading != .latest { pin(firstVisible) }
+        }
+        .onScrollGeometryChange(for: Viewport.self) {
+            Viewport(visible: $0.visibleRect, content: $0.contentSize)
+        } action: { old, new in
+            // Scroll bars and accessibility actions can change the offset without
+            // an interacting phase. Resizing and growing answers change the extent.
+            guard old.visible.minY != new.visible.minY,
+                  scrolling || (old.visible.size == new.visible.size && old.content == new.content) else { return }
+            if new.atBottom {
+                if reading != .latest { reading = .latest }
+            } else if reading == .latest && new.visible.minY < old.visible.minY {
+                pin(firstVisible ?? position.viewID(type: String.self))
+            }
+        }
+        .onChange(of: reading) {
+            if reading == .latest { position.scrollTo(edge: .bottom) }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if reading != .latest {
+                HStack {
+                    Text("Reading earlier messages").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Latest", systemImage: "arrow.down") { reading = .latest }
+                        .help("Show the latest message and follow new replies")
+                }
+                .font(.callout)
+                .padding(.horizontal, 16).padding(.vertical, 6)
+                .background(.bar)
+            }
+        }
     }
 
     static func promptWidth(in viewport: CGFloat) -> CGFloat {
         max(0, min(readingWidth, viewport - 2 * inset)) * 0.72
+    }
+}
+
+/// Track the actual end of a result, even when a single answer fills several screens.
+private struct ResultVisibility: View {
+    let model: NetworkTimelineModel
+    let turnID: String
+    let result: NetworkTimelineStore.Result
+    @Environment(NetworkTimelineStore.self) private var store: NetworkTimelineStore?
+    @Environment(\.appearsActive) private var active
+    @Environment(\.scenePhase) private var phase
+    @State private var visible = false
+
+    var body: some View {
+        Color.clear.frame(height: 1)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onScrollVisibilityChange { visible = $0 }
+            .onChange(of: visible && active && phase == .active, initial: true) { _, inFront in
+                if inFront { store?.markSeen(result, turnID: turnID, in: model) }
+            }
     }
 }
 
@@ -55,6 +137,7 @@ private struct NetworkTurnView: View {
     let model: NetworkTimelineModel
     let isOnline: Bool
     let canSend: Bool
+    let isLatest: Bool
     @Environment(\.expandTranscriptDetails) private var expandDetails
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -93,6 +176,11 @@ private struct NetworkTurnView: View {
             ForEach(turn.permissions) { permission in
                 if let decision = permission.decision {
                     Text(decision).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                        .overlay(alignment: .bottom) {
+                            if isLatest && permission.endedWithoutDecision {
+                                ResultVisibility(model: model, turnID: turn.id, result: .decision(permission.id))
+                            }
+                        }
                 } else if isOnline {
                     NetworkPermissionView(permission: permission, isAnswerSent: model.isAnswerSent(permission, in: turn.id)) { approved in
                         Task { await model.answer(permission, in: turn.id, approved: approved) }
@@ -115,6 +203,11 @@ private struct NetworkTurnView: View {
                 Text("Result not known. This Turn may still be running.").foregroundStyle(.secondary)
             }
             if let notice = turn.notice { noticeView(notice) }
+        }
+        .overlay(alignment: .bottom) {
+            if isLatest, case .ended = turn.phase {
+                ResultVisibility(model: model, turnID: turn.id, result: .end)
+            }
         }
     }
 

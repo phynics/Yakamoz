@@ -14,6 +14,8 @@ public extension NetworkTurnPlan.Entry {
 }
 
 public extension NetworkTurnPermission {
+    var endedWithoutDecision: Bool { status == .unavailable || status == .connectionLost }
+
     /// The Node reports the result but does not identify the client that answered.
     var decision: String? {
         switch status {

@@ -155,8 +155,9 @@ Network page ([#83](https://github.com/phynics/Yakamoz/issues/83)), because the 
 A Timeline row has one symbol, two lines of text, and at most one thing at its end. Line 1 is the
 title. Line 2 names the holder. Show “On hold” instead of elapsed time when a required
 part is unavailable. Keep a pending approval visible when the holder can still answer.
-The first state that applies wins. "Seen" means that the Timeline is visible in the front window
-while Yakamoz is the active app.
+The first state that applies wins. A completion counts as seen when the end of the answer
+appears in the front window while Yakamoz is active. Each missed decision has its own
+visibility check. Opening an earlier Turn leaves newer results unread.
 
 | | State | When | Symbol | At the end of the row |
 |---|---|---|---|---|
@@ -188,7 +189,7 @@ five places:
 | In another Timeline | The row in the sidebar, and a button with a raised hand and a count in the toolbar, also when the sidebar is closed |
 | On Attention | One card for each request |
 | In another app | A badge on the Dock icon, and a notification if the user turned it on |
-| Back too late | "Needs attention" in the sidebar and on Attention until the user has seen the Timeline, and a line in the transcript |
+| Back too late | "Needs attention" in the sidebar and on Attention until the decision is in view in the front window, and a line in the transcript |
 
 **Attention page** ([#77](https://github.com/phynics/Yakamoz/issues/77)). It has up to three groups and hides an empty one: *Needs approval*,
 *Needs attention* (refused, lost and failed Turns, and requests that ended without a decision) and
@@ -269,7 +270,9 @@ and unmistakable state:
    - Center the transcript column with a readable max width (`740 pt`) and balanced padding
      (`20 pt` horizontal, `24 pt` vertical) while keeping the scroll bar flush at the window's
      trailing edge.
-   - Maintain existing scroll-anchor and stick-to-bottom behavior (`NetworkTranscriptView.swift`).
+   - Follow new replies until the reader scrolls away. **Latest** resumes following.
+     Keep each pane's Back and Forward history in memory, including the loaded Turn at the
+     top of the viewport. See the [Lineage plan](timeline-workbench/README.md).
 4. **Distinct visual grammar per Turn block:**
    - **Turn header / User prompt:** Right-aligned bubble with subtle tinted surface and clear max
      width (`72%` of the column, never full-width). Include a subtle hover/context action to copy
@@ -380,6 +383,7 @@ Each command acts on the front window only and is off when it cannot work.
 |---|---|---|
 | File | New Timeline… | `⌘N` |
 | File | New Window | `⇧⌘N` |
+| View | Back and Forward in the active pane | `⌘[`, `⌘]` |
 | View | Attention | `⌘1` |
 | View | Network | `⌘0` |
 | View | Toggle Inspector | `⌘I` |
@@ -388,6 +392,7 @@ Each command acts on the front window only and is off when it cannot work.
 | View | Group by Node | |
 | View | Filter | `⌘F` |
 | View | Quick Open | `⌘K` |
+| Timeline | Show Latest | None |
 | Timeline | Focus Composer | `⌘L` |
 | Timeline | Stop Turn | `⌘.` |
 | Timeline | Rename… | `⇧⌘R` |

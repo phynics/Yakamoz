@@ -346,8 +346,8 @@ struct NetworkTurnDiscoveryTests {
         try await eventually("pending") { page.approvals.count == 1 }
         let id = timeline.key.objectID
         let existing = store.model(for: id)
-        store.setVisibleTimeline(id, in: UUID())
-        store.setVisibleTimeline(id, in: UUID())
+        store.markSeen(.decision("second"), turnID: "foreign", in: existing)
+        #expect(page.approvals.count == 1)
         discovery.reset()
         #expect(page.approvals.isEmpty)
         transport.holdsReplay = true
