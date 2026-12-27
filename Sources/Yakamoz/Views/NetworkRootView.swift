@@ -16,6 +16,7 @@ struct NetworkRootView: View {
     @State private var restoration = NetworkRestoration()
     @State private var initialized = false
     @State private var quickOpen = false
+    @State private var pendingBeside: NetworkObjectKey?
     @State private var recent: [UUID] = []
     @State private var log = NetworkWireLog()
     @State private var reports = NetworkNodeReports()
@@ -255,9 +256,15 @@ struct NetworkRootView: View {
                 dialogs: dialogs, session: session, actions: actions, onOpen: { select(.timeline($0)); focusRequest = UUID() }
             )
         }
-        .sheet(isPresented: $quickOpen) {
+        .sheet(isPresented: $quickOpen, onDismiss: {
+            // Wait for the sheet to restore the old first responder before focusing the new pane.
+            if let key = pendingBeside {
+                pendingBeside = nil
+                openBeside(key)
+            }
+        }) {
             QuickOpenView(session: session, timelines: timelines, recent: recent, primary: panes.primaryTimeline) { item, beside in
-                if beside, case let .timeline(key) = item { openBeside(key) }
+                if beside, case let .timeline(key) = item { pendingBeside = key }
                 else { follow(item) }
             }
         }
@@ -327,6 +334,7 @@ struct NetworkRootView: View {
             restoration.cancel()
             panes = NetworkPanes()
             savedDestination = nil
+            pendingBeside = nil
             holderTarget = nil
             navigationProblem = nil
             recent.removeAll()

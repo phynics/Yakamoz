@@ -323,6 +323,7 @@ struct SnapshotScene {
         let second = NetworkTimelineModel(timelineID: key.objectID, transport: right)
         await loadFixture(left, into: first)
         await loadFixture(right, into: second)
+        first.draft = "Check the linker flags too."
         second.draft = "Add a note about approvals."
         return AnyView(HStack(spacing: 0) {
             if sidebarWidth > 0 {
